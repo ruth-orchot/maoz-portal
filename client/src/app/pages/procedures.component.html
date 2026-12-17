@@ -1,0 +1,28 @@
+<app-hero title="נהלים והדרכות" sub="כאן מגדירים תוכן, שאלון, קהל יעד ומועד שליחה."><a class="b" routerLink="/procedures/new">הוספת נוהל</a></app-hero>
+<main class="w" *ngIf="rows">
+  <div class="row bar">
+    <input id="q" aria-label="חיפוש נוהל" placeholder="חיפוש לפי שם, מספר או אחראי" [(ngModel)]="q">
+    <select id="type" aria-label="סוג" [(ngModel)]="type"><option value="">כל הסוגים</option><option *ngFor="let t of typeKeys" [value]="t">{{types[t]}}</option></select>
+    <select id="cls" aria-label="סיווג" [(ngModel)]="cls"><option [ngValue]="0">כל הסיווגים</option><option *ngFor="let c of classes" [ngValue]="c.id">{{c.name}}</option></select>
+    <select id="force" aria-label="תוקף" [(ngModel)]="force"><option value="">בתוקף ושאינם בתוקף</option><option value="1">בתוקף</option><option value="0">לא בתוקף</option></select>
+    <span class="sp"></span><button class="b o" (click)="year = !year">{{year ? 'חזרה לרשימה' : 'לוח שליחות שנתי'}}</button>
+  </div>
+
+  <div class="yr" *ngIf="year"><section *ngFor="let n of [1, 2, 3, 4]"><h3>רבעון {{n}}</h3>
+    <a class="pulse" *ngFor="let p of quarter(n)" [routerLink]="['/procedures', p.id]" [queryParams]="{tab: 'send'}"><b>{{p.name}}</b>{{p.annualDay}}/{{p.annualMonth}} · {{audience(p)}}<small>{{p.autoSend ? 'שליחה אוטומטית כל שנה' : 'שליחה ידנית'}}</small></a>
+    <small *ngIf="!quarter(n).length">אין נהלים ברבעון הזה</small></section></div>
+
+  <p *ngIf="!year && !list.length">{{rows.length ? 'לא נמצאו נהלים שמתאימים לסינון.' : 'עדיין אין נהלים. לפני הוספת נוהל צריך להגדיר לפחות מחלקה אחת במסך "מחלקות ונושאים".'}}</p>
+  <div class="x" *ngIf="!year && list.length"><table class="stack"><thead><tr>
+    <th *ngFor="let c of columns" [attr.aria-sort]="sort === c[0] ? (desc ? 'descending' : 'ascending') : null"><button class="l" (click)="sortBy(c[0])">{{c[1]}}{{sort === c[0] ? (desc ? ' ↓' : ' ↑') : ''}}</button></th><th>קהל יעד</th><th>שליחה</th><th>תוכן</th><th>בתוקף עד</th></tr></thead>
+    <tbody><tr *ngFor="let p of list">
+      <td data-l="מספר">{{p.number}}</td>
+      <td data-l="שם הנוהל"><div><a class="l" [routerLink]="['/procedures', p.id]">{{p.name}}</a><small class="err" style="margin:0" *ngIf="p.missing.length">חסר: {{p.missing.join(', ')}}</small></div></td>
+      <td data-l="מחלקה">{{p.department}}</td><td data-l="אחראי">{{p.manager}}</td>
+      <td data-l="סוג"><span class="tag" [class.y]="p.type === 'Annual'" [class.n]="p.type === 'NewEmployee'">{{types[p.type]}}</span></td>
+      <td data-l="קהל יעד">{{audience(p)}}</td>
+      <td data-l="שליחה"><div>{{when(p)}}<small *ngIf="p.lastSentAt">נשלח לאחרונה {{p.lastSentAt | date:'dd/MM/yyyy'}}</small></div></td>
+      <td data-l="תוכן"><div>{{p.hasVideo ? 'סרטון וטקסט' : 'טקסט'}}<small>{{p.questionCount}} שאלות</small></div></td>
+      <td data-l="בתוקף עד"><div>{{p.expirationDate | date:'dd/MM/yyyy'}} <span class="tag bad" *ngIf="!p.inForce">לא בתוקף</span></div></td>
+    </tr></tbody></table></div>
+</main>

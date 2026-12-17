@@ -1,0 +1,34 @@
+<ng-container *ngIf="t">
+<app-hero [title]="t.name" [sub]="'נוהל ' + t.number"><a class="b gh" [href]="'/api/procedures/' + t.procedureId + '/pdf'">הורדת PDF</a><a class="b gh" routerLink="/my">חזרה להדרכות שלי</a></app-hero>
+<main class="w">
+  <ol class="steps" *ngIf="t.status !== 'Passed'"><li *ngFor="let s of names; index as i" [class.on]="i === step" [class.ok]="i < step">{{s}}</li></ol>
+
+  <ng-container *ngIf="step === 0">
+    <ng-container *ngIf="video">
+      <video #v controls controlsList="nodownload" disablePictureInPicture preload="metadata" [src]="'/api/files/' + video.id" (timeupdate)="progress(v)" (seeking)="seeking(v)" (ended)="ended()"></video>
+      <p *ngIf="t.status !== 'Passed'">{{t.videoWatched ? 'הצפייה הושלמה.' : 'צריך לצפות עד הסוף. אי אפשר לדלג קדימה.'}}</p>
+    </ng-container>
+    <div class="txt">
+      <ng-container *ngFor="let s of sections"><h3>{{s.title}}</h3><div class="rich" [innerHTML]="s.html"></div></ng-container>
+      <ng-container *ngIf="attachments.length"><h3>נספחים</h3><p *ngFor="let f of attachments" style="margin:0"><a class="l" [href]="'/api/files/' + f.id">{{f.fileName}}</a></p></ng-container>
+    </div>
+    <ng-container *ngIf="t.status !== 'Passed'">
+      <label class="ck"><input type="checkbox" id="read" [(ngModel)]="read">קראתי והבנתי את הנוהל</label>
+      <button class="b" [disabled]="busy || !read || mustWatch" (click)="startQuiz()">המשך לשאלון</button>
+      <small *ngIf="!read || mustWatch">{{video ? 'השאלון נפתח אחרי צפייה בסרטון עד סופו ואישור הקריאה.' : 'השאלון נפתח אחרי אישור הקריאה.'}}</small>
+    </ng-container>
+  </ng-container>
+
+  <form *ngIf="step === 1" (ngSubmit)="submit()">
+    <p>נדרשות לפחות {{t.requiredCorrect}} תשובות נכונות מתוך {{t.questionCount}} (ציון עובר {{pass}}). אפשר לשנות תשובות עד לשליחה.</p>
+    <fieldset class="q" *ngFor="let q of quiz; index as i"><legend><b>{{i + 1}}. {{q.text}}</b></legend>
+      <label class="op" *ngFor="let o of q.options"><input type="radio" [name]="'q' + q.id" [value]="o.id" [(ngModel)]="answers[q.id]">{{o.text}}</label></fieldset>
+    <button class="b" [disabled]="busy || !answered">שליחת השאלון</button>
+  </form>
+
+  <ng-container *ngIf="step === 2"><div class="res" *ngIf="result as r" [class.no]="!r.passed"><strong>{{r.correct}} מתוך {{r.total}}</strong>
+    <h2>{{r.passed ? 'עברת את ההדרכה' : 'הציון הוא ' + r.percent + ', והציון העובר הוא ' + pass}}</h2>
+    <p>{{r.passed ? 'ההשלמה נרשמה במערכת.' : 'צריך ללמוד את הנוהל שוב ואז לענות על השאלון מחדש.'}}</p>
+    <div class="row"><button class="b" *ngIf="!r.passed" (click)="load()">לימוד מחדש</button><a class="b o" routerLink="/my">להדרכות שלי</a></div></div></ng-container>
+</main>
+</ng-container>

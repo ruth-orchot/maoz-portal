@@ -1,0 +1,193 @@
+using DAL;
+using Entity;
+using Microsoft.EntityFrameworkCore;
+
+namespace BLL;
+
+public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storage)
+{
+    private static readonly string[] VideoTypes = [".mp4", ".webm"];
+    private static readonly string[] AttachmentTypes = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"];
+
+    private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Manager).Include(p => p.Audience).Include(p => p.Files)
+        .Include(p => p.Questions).ThenInclude(q => q.Options).AsSplitQuery();
+
+    public static bool CanEdit(Procedure p, CurrentUser me) => me.IsAdmin || (me.CanManage && p.ManagerId == me.Id);
+
+    public async Task<List<ProcedureRow>> ListAsync()
+    {
+        var today = clock.Today;
+        var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        return (await Full.AsNoTracking().ToListAsync()).Select(p => new ProcedureRow(p.Id, Rules.Number(p, topics), p.Name, topics[p.Topic1Id].Name,
+            p.Manager!.FullName, p.Type, p.Audience.Select(c => c.Name).ToList(), p.Audience.Select(c => c.Id).ToList(), p.AnnualMonth, p.AnnualDay, p.AutoSend,
+            p.LastSentAt, p.Files.Any(f => f.Kind == FileKind.Video), p.Questions.Count, p.EffectiveDate, p.ExpirationDate, Rules.InForce(p, today), Rules.Missing(p)))
+            .OrderBy(r => r.Number).ToList();
+    }
+
+    public async Task<Procedure> LoadAsync(int id) => await Full.FirstOrDefaultAsync(p => p.Id == id) ?? throw AppException.NotFound("הנוהל");
+
+    public async Task<Procedure> LoadForEditAsync(int id, CurrentUser me)
+    {
+        var p = await LoadAsync(id);
+        return CanEdit(p, me) ? p : throw AppException.Forbidden();
+    }
+
+    public async Task<string> NumberAsync(Procedure p) => Rules.Number(p, await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id));
+
+    public async Task<ProcedureDto> GetAsync(int id, CurrentUser me)
+    {
+        var p = await LoadAsync(id);
+        var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.ManagerId, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
+            p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type, p.AnnualMonth, p.AnnualDay, p.AutoSend, p.SendToFutureEmployees,
+            p.Audience.Select(c => c.Id).ToList(), ToDto(p.Questions));
+        return new(p.Id, await NumberAsync(p), CanEdit(p, me), data, p.Manager!.FullName,
+            p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt,
+            DispatchService.NextAnnualDate(p, clock.Today), Rules.Missing(p));
+    }
+
+    public async Task<int> SaveAsync(int? id, ProcedureInput i, CurrentUser me)
+    {
+        var p = id == null ? new Procedure { ManagerId = me.Id } : await LoadForEditAsync(id.Value, me);
+        await ValidateAsync(i, p);
+
+        var topicsChanged = id == null || p.Topic1Id != i.Topic1Id || p.Topic2Id != i.Topic2Id || p.Topic3Id != i.Topic3Id;
+        if (topicsChanged)
+            p.SerialNumber = 1 + (await db.Procedures.Where(x => x.Id != p.Id && x.Topic1Id == i.Topic1Id && x.Topic2Id == i.Topic2Id && x.Topic3Id == i.Topic3Id)
+                .MaxAsync(x => (int?)x.SerialNumber) ?? 0);
+        (p.Topic1Id, p.Topic2Id, p.Topic3Id) = (i.Topic1Id, i.Topic2Id, i.Topic3Id);
+
+        if (i.ManagerId != p.ManagerId)
+        {
+            if (!me.IsAdmin) throw new AppException("רק מנהל מערכת יכול להחליף אחראי נוהל.", 403);
+            if (!await db.Users.AnyAsync(u => u.Id == i.ManagerId && u.IsActive && u.Role != UserRole.Employee)) throw new AppException("אחראי הנוהל שנבחר אינו מתאים.");
+            p.ManagerId = i.ManagerId;
+        }
+
+        if (id != null && p.Type != i.Type && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id))
+            throw new AppException("הנוהל כבר נשלח לעובדים, ולכן אי אפשר לשנות את הסוג שלו.");
+
+        var annual = i.Type == ProcedureType.Annual;
+        if (id == null || p.Type != i.Type || p.AnnualMonth != i.AnnualMonth || p.AnnualDay != i.AnnualDay || (i.AutoSend && !p.AutoSend))
+            p.ScheduleSetOn = clock.Today;
+        p.Type = i.Type;
+        p.AnnualMonth = annual ? i.AnnualMonth : null;
+        p.AnnualDay = annual ? i.AnnualDay : null;
+        p.AutoSend = annual && i.AutoSend;
+        p.SendToFutureEmployees = i.Type == ProcedureType.OneTime && i.SendToFutureEmployees;
+
+        p.Name = i.Name.Trim();
+        (p.EffectiveDate, p.ExpirationDate) = (i.EffectiveDate, i.ExpirationDate);
+        (p.General, p.Purpose, p.Definitions) = (RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions));
+        (p.Responsibility, p.AppliesTo, p.Process) = (RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
+
+        p.Audience.Clear();
+        p.Audience.AddRange(await db.Classifications.Where(c => i.AudienceIds.Contains(c.Id)).ToListAsync());
+
+        // שאלון שלא השתנה נשאר עם אותם מזהים, כדי לא לפסול עובד שנמצא באמצע מענה
+        if (!Same(ToDto(p.Questions), i.Questions))
+        {
+            p.Questions.Clear();
+            p.Questions.AddRange(i.Questions.Select((q, n) => new Question
+            {
+                Order = n, Text = q.Text.Trim(),
+                Options = q.Options.Select((o, k) => new QuestionOption { Order = k, Text = o.Text.Trim(), IsCorrect = o.IsCorrect }).ToList()
+            }));
+        }
+        if (id == null) db.Procedures.Add(p);
+        await db.SaveChangesAsync();
+        return p.Id;
+    }
+
+    private async Task ValidateAsync(ProcedureInput i, Procedure p)
+    {
+        if (string.IsNullOrWhiteSpace(i.Name) || i.Name.Trim().Length > 100) throw new AppException("יש להזין שם נוהל, עד 100 תווים.");
+        if (i.ExpirationDate < i.EffectiveDate) throw new AppException("תאריך התפוגה מוקדם מתחילת התוקף.");
+        if (i.Type == ProcedureType.Annual && (i.AnnualMonth is not (>= 1 and <= 12) || i.AnnualDay is not (>= 1 and <= 28)))
+            throw new AppException("לנוהל שנתי צריך לבחור יום וחודש לשליחה.");
+
+        async Task Topic(int? id, int? parent, int? current, string what)
+        {
+            if (id == null) return;
+            var t = await db.Topics.FindAsync(id.Value);
+            if (t == null || t.ParentId != parent) throw new AppException(what + " אינו שייך לרמה שמעליו.");
+            if (!t.IsActive && id != current) throw new AppException(what + " אינו פעיל.");
+        }
+        if (i.Topic3Id != null && i.Topic2Id == null) throw new AppException("אי אפשר לבחור תת תוכן בלי תוכן.");
+        await Topic(i.Topic1Id, null, p.Topic1Id, "נושא המחלקה");
+        await Topic(i.Topic2Id, i.Topic1Id, p.Topic2Id, "התוכן שנבחר");
+        await Topic(i.Topic3Id, i.Topic2Id, p.Topic3Id, "תת התוכן שנבחר");
+
+        for (var n = 0; n < i.Questions.Count; n++)
+        {
+            var q = i.Questions[n];
+            if (string.IsNullOrWhiteSpace(q.Text) || q.Text.Length > 500) throw new AppException($"שאלה {n + 1}: חסר נוסח, או שהוא ארוך מ־500 תווים.");
+            if (q.Options.Count < 2 || q.Options.Any(o => string.IsNullOrWhiteSpace(o.Text) || o.Text.Length > 500)) throw new AppException($"שאלה {n + 1}: צריך לפחות שתי תשובות, ואף תשובה לא יכולה להיות ריקה.");
+            if (q.Options.Count(o => o.IsCorrect) != 1) throw new AppException($"שאלה {n + 1}: צריך לסמן תשובה נכונה אחת.");
+        }
+        if (i.Questions.Count == 0 && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
+            throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ולכן אי אפשר למחוק את כל השאלון.");
+    }
+
+    private static List<QuestionDto> ToDto(IEnumerable<Question> qs) => qs.OrderBy(q => q.Order)
+        .Select(q => new QuestionDto(q.Text, q.Options.OrderBy(o => o.Order).Select(o => new OptionDto(o.Text, o.IsCorrect)).ToList())).ToList();
+
+    private static bool Same(List<QuestionDto> a, List<QuestionDto> b) => a.Count == b.Count &&
+        a.Zip(b).All(x => x.First.Text == x.Second.Text.Trim() && x.First.Options.SequenceEqual(x.Second.Options.Select(o => o with { Text = o.Text.Trim() })));
+
+    // ---------- קבצים ----------
+
+    public async Task<FileDto> AddFileAsync(int id, FileKind kind, string fileName, Stream content, long size, CurrentUser me)
+    {
+        var p = await LoadForEditAsync(id, me);
+        fileName = Path.GetFileName(fileName);
+        var ext = Path.GetExtension(fileName).ToLowerInvariant();
+        if (!(kind == FileKind.Video ? VideoTypes : AttachmentTypes).Contains(ext))
+            throw new AppException(kind == FileKind.Video ? "אפשר להעלות סרטון MP4 או WebM." : "סוג הקובץ אינו נתמך.");
+        if (fileName.Length > 255) throw new AppException("שם הקובץ ארוך מדי.");
+        new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider().TryGetContentType(fileName, out var type);
+
+        var key = $"{Guid.NewGuid():N}{ext}";
+        await storage.SaveAsync(key, content);
+        var replaced = kind == FileKind.Video ? p.Files.Where(f => f.Kind == FileKind.Video).ToList() : [];
+        replaced.ForEach(f => p.Files.Remove(f));
+        var file = new ProcedureFile { Kind = kind, FileName = fileName, ContentType = type ?? "application/octet-stream", StorageKey = key, Size = size };
+        p.Files.Add(file);
+        await db.SaveChangesAsync();
+        foreach (var f in replaced) await storage.DeleteAsync(f.StorageKey);
+        return new(file.Id, file.Kind, file.FileName, file.Size);
+    }
+
+    public async Task DeleteFileAsync(int id, int fileId, CurrentUser me)
+    {
+        var p = await LoadForEditAsync(id, me);
+        var f = p.Files.FirstOrDefault(x => x.Id == fileId) ?? throw AppException.NotFound("הקובץ");
+        p.Files.Remove(f);
+        await db.SaveChangesAsync();
+        await storage.DeleteAsync(f.StorageKey);
+    }
+
+    /// <summary>עובד רואה רק קבצים של נהלים שנשלחו אליו.</summary>
+    public async Task<(ProcedureFile File, Stream Content)> OpenFileAsync(int fileId, CurrentUser me)
+    {
+        var f = await db.ProcedureFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId) ?? throw AppException.NotFound("הקובץ");
+        await RequireReadAsync(f.ProcedureId, me);
+        return (f, await storage.OpenAsync(f.StorageKey));
+    }
+
+    public async Task RequireReadAsync(int procedureId, CurrentUser me)
+    {
+        if (!me.CanManage && !await db.Assignments.AnyAsync(a => a.ProcedureId == procedureId && a.UserId == me.Id)) throw AppException.NotFound("הנוהל");
+    }
+
+    // ---------- מעקב ----------
+
+    public async Task<List<TrackingRow>> TrackingAsync(int id)
+    {
+        var rows = await db.Assignments.AsNoTracking().Include(a => a.User!.Classification).Where(a => a.ProcedureId == id).ToListAsync();
+        var ids = rows.Select(r => r.Id).ToList();
+        var failed = (await db.OutgoingMails.Where(m => m.AssignmentId != null && m.Failed && ids.Contains(m.AssignmentId.Value)).Select(m => m.AssignmentId!.Value).ToListAsync()).ToHashSet();
+        return rows.OrderByDescending(a => a.Cycle).ThenBy(a => a.Status == AssignmentStatus.Passed).ThenBy(a => a.User!.FullName)
+            .Select(a => new TrackingRow(a.Id, a.User!.FullName, a.User.Email, a.User.Classification!.Name, a.Cycle, a.SentAt, a.Status, a.CorrectAnswers,
+                a.TotalQuestions, a.Attempts, a.CompletedAt, a.ReminderCount, a.LastReminderAt, failed.Contains(a.Id))).ToList();
+    }
+}

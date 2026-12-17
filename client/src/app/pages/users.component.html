@@ -1,0 +1,38 @@
+<app-hero title="עובדים" sub="הסיווג של העובד קובע אילו נהלים יקבל."><button class="b" (click)="open()">הוספת עובד</button><button class="b gh" (click)="importing = true">ייבוא מאקסל</button><button class="b gh" (click)="manageClasses = true">סיווגים</button></app-hero>
+<main class="w" *ngIf="users">
+  <div class="row bar"><input id="q" aria-label="חיפוש עובד" placeholder="חיפוש לפי שם או מייל" [(ngModel)]="q" (ngModelChange)="page = 0">
+    <select id="cls" aria-label="סיווג" [(ngModel)]="cls" (ngModelChange)="page = 0"><option [ngValue]="0">כל הסיווגים</option><option *ngFor="let c of classes" [ngValue]="c.id">{{c.name}}</option></select>
+    <select id="state" aria-label="מצב" [(ngModel)]="state" (ngModelChange)="page = 0"><option value="">כל המצבים</option><option value="new">עובדים חדשים</option><option value="open">יש הדרכות פתוחות</option><option value="off">לא פעילים</option></select>
+    <span class="sp"></span><span>{{list.length}} עובדים</span></div>
+  <p *ngIf="!list.length">לא נמצאו עובדים.</p>
+  <div class="x" *ngIf="list.length"><table class="stack"><thead><tr><th>שם</th><th>מייל</th><th>סיווג</th><th>עובד חדש</th><th>הרשאה</th><th>הדרכות שהושלמו</th><th>פעולות</th></tr></thead><tbody>
+    <tr *ngFor="let u of shown"><td data-l="שם"><div><button class="l" (click)="showHistory(u)">{{u.fullName}}</button> <span class="tag bad" *ngIf="!u.isActive">לא פעיל</span></div></td><td data-l="מייל"><span dir="ltr">{{u.email}}</span></td><td data-l="סיווג">{{u.classification}}</td>
+      <td data-l="עובד חדש"><span class="tag n" *ngIf="u.isNewEmployee; else no">חדש</span><ng-template #no>לא</ng-template></td><td data-l="הרשאה">{{roles[u.role]}}</td><td data-l="הושלמו">{{u.completed}} מתוך {{u.total}}</td>
+      <td data-l="פעולות"><div class="row"><button class="l" (click)="open(u)">עריכה</button><button class="l" *ngIf="!u.hasPassword && u.isActive" (click)="sendInvite(u)">שליחת הזמנה</button></div></td></tr></tbody></table></div>
+  <div class="end" *ngIf="pages > 1"><button class="b o" [disabled]="page === 0" (click)="page = page - 1">הקודם</button><span style="align-self:center">עמוד {{page + 1}} מתוך {{pages}}</span><button class="b o" [disabled]="page >= pages - 1" (click)="page = page + 1">הבא</button></div>
+</main>
+
+<app-dialog [title]="editing ? 'עריכת עובד' : 'הוספת עובד'" [open]="!!form" (closed)="form = undefined"><form *ngIf="form as f" (ngSubmit)="save()">
+  <div class="g"><label class="f">שם מלא<input id="un" name="un" required maxlength="100" [(ngModel)]="f.fullName"></label><label class="f">מייל<input id="um" name="um" type="email" dir="ltr" required [(ngModel)]="f.email"></label></div>
+  <div class="g"><label class="f">סיווג<select id="uc" name="uc" [(ngModel)]="f.classificationId"><ng-container *ngFor="let c of classes"><option *ngIf="c.isActive || c.id === f.classificationId" [ngValue]="c.id">{{c.name}}</option></ng-container></select></label>
+    <label class="f">הרשאה במערכת<select id="ur" name="ur" [(ngModel)]="f.role"><option *ngFor="let r of roleKeys" [ngValue]="r">{{roles[r]}}</option></select></label></div>
+  <label class="ck"><input type="checkbox" name="uw" id="uw" [(ngModel)]="f.isNewEmployee">עובד חדש</label><label class="ck"><input type="checkbox" name="ua" id="ua" [(ngModel)]="f.isActive">פעיל</label>
+  <label class="ck" *ngIf="!editing"><input type="checkbox" name="ui" id="ui" [(ngModel)]="f.sendInvitation">לשלוח הזמנה לקביעת סיסמה</label>
+  <small *ngIf="f.isNewEmployee && !editing?.isNewEmployee">עם השמירה יישלחו לעובד ההדרכות השנתיות שמתאימות לסיווג שלו וההדרכות לעובד חדש.</small>
+  <div class="end"><button class="b o" type="button" (click)="form = undefined">ביטול</button><button class="b" [disabled]="busy || !f.fullName || !f.email">שמירה</button></div></form></app-dialog>
+
+<app-dialog [title]="history?.user?.fullName ?? ''" [open]="!!history" (closed)="history = undefined"><ng-container *ngIf="history as h"><p *ngIf="!h.rows.length">לא נשלחו הדרכות לעובד הזה.</p>
+  <div class="les" *ngFor="let r of h.rows"><div><b>{{r.procedure}}</b><small>{{r.cycle ? 'שנת ' + r.cycle + ' · ' : ''}}נשלח {{r.sentAt | date:'dd/MM/yyyy'}}<ng-container *ngIf="r.correctAnswers != null"> · {{r.correctAnswers}} מתוך {{r.totalQuestions}} תשובות נכונות</ng-container><ng-container *ngIf="r.completedAt"> · הושלם {{r.completedAt | date:'dd/MM/yyyy'}}</ng-container></small></div><span class="tag" [class.ok]="r.status === 'Passed'" [class.bad]="r.status === 'Failed'">{{statuses[r.status]}}</span></div>
+  <div class="end"><button class="b o" (click)="history = undefined">סגירה</button></div></ng-container></app-dialog>
+
+<app-dialog title="ייבוא עובדים מאקסל" [open]="importing" (closed)="closeImport()">
+  <div *ngIf="!preview"><p>בקובץ ארבע עמודות: שם, מייל, סיווג, עובד חדש (כן או לא). <a class="l" href="/api/users/import/template">הורדת קובץ לדוגמה</a></p><div class="drop"><input type="file" id="fx" accept=".xlsx" aria-label="בחירת קובץ אקסל" #fx (change)="readFile(fx)"></div><div class="end"><button class="b o" (click)="closeImport()">סגירה</button></div></div>
+  <div *ngIf="preview as p"><p>{{valid}} מתוך {{p.length}} שורות תקינות. שורות עם שגיאה לא ייקלטו.</p>
+    <div class="x" style="max-height:46vh;overflow:auto"><table class="stack"><thead><tr><th>שורה</th><th>שם</th><th>מייל</th><th>סיווג</th><th>חדש</th><th>בדיקה</th></tr></thead><tbody><tr *ngFor="let r of p"><td data-l="שורה">{{r.row}}</td><td data-l="שם">{{r.fullName}}</td><td data-l="מייל"><span dir="ltr">{{r.email}}</span></td><td data-l="סיווג">{{r.classification}}</td><td data-l="חדש">{{r.isNew}}</td><td data-l="בדיקה"><span class="tag" style="white-space:normal" [class.ok]="!r.error" [class.bad]="r.error">{{r.error || 'תקין'}}</span></td></tr></tbody></table></div>
+    <label class="ck"><input type="checkbox" id="inv" [(ngModel)]="invite">לשלוח לכולם הזמנה לקביעת סיסמה</label>
+    <div class="end"><button class="b o" (click)="preview = undefined">קובץ אחר</button><button class="b" [disabled]="busy || !valid" (click)="import()">קליטת {{valid}} עובדים</button></div></div></app-dialog>
+
+<app-dialog title="סיווגי עובדים" [open]="manageClasses" (closed)="manageClasses = false">
+  <div class="op row" style="flex-wrap:nowrap;margin-bottom:8px" *ngFor="let c of classes"><input #n maxlength="60" [value]="c.name" [attr.aria-label]="'שם הסיווג ' + c.name" (change)="saveClass(n.value, c.isActive, c.id)"><button class="l" style="flex:none" (click)="saveClass(c.name, !c.isActive, c.id)">{{c.isActive ? 'השבתה' : 'הפעלה'}}</button></div>
+  <form class="row" style="flex-wrap:nowrap" (ngSubmit)="saveClass(newClass, true)"><input id="nc" name="nc" maxlength="60" placeholder="סיווג חדש" aria-label="סיווג חדש" [(ngModel)]="newClass"><button class="b" style="flex:none" [disabled]="!newClass.trim()">הוספה</button></form>
+  <div class="end"><button class="b o" (click)="manageClasses = false">סגירה</button></div></app-dialog>

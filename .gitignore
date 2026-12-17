@@ -1,0 +1,9 @@
+node_modules/
+.angular/
+bin/
+obj/
+publish/
+App_Data/
+server/WebApi/wwwroot/
+.vs/
+*.user
