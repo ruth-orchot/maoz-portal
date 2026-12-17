@@ -47,9 +47,10 @@ public static class DocumentService
         ("3", "שיטה", [("3.1", "תהליך העבודה", p.Process)])
     ];
 
-    private static List<string> Attachments(Procedure p) => p.Files.Where(f => f.Kind == FileKind.Attachment).Select(f => f.FileName).ToList();
+    private static List<(string Name, string? Url)> Attachments(Procedure p, Func<ProcedureFile, string?>? url) =>
+        p.Files.Where(f => f.Kind == FileKind.Attachment).Select(f => (f.FileName, url?.Invoke(f))).ToList();
 
-    public static byte[] Pdf(Procedure p, string number)
+    public static byte[] Pdf(Procedure p, string number, Func<ProcedureFile, string?>? fileUrl = null)
     {
         return QuestPDF.Fluent.Document.Create(c => c.Page(page =>
         {
@@ -73,10 +74,19 @@ public static class DocumentService
                         foreach (var b in HtmlBlocks.Parse(i.Html, i.Number)) PdfBlock(col, b);
                     }
                 }
-                var files = Attachments(p);
+                var files = Attachments(p, fileUrl);
                 if (files.Count == 0) return;
                 col.Item().PaddingTop(10).Text("4. נספחים").FontSize(15).Bold().FontColor(Purple);
-                for (var n = 0; n < files.Count; n++) col.Item().Text($"4.{n + 1} {files[n]}");
+                for (var n = 0; n < files.Count; n++)
+                {
+                    var (name, url) = files[n];
+                    var label = $"4.{n + 1} ";
+                    col.Item().Text(t =>
+                    {
+                        t.Span(label);
+                        if (url == null) t.Span(name); else t.Hyperlink(name, url).FontColor(Purple).Underline();
+                    });
+                }
             });
             page.Footer().PaddingTop(14).Column(f =>
             {
@@ -114,7 +124,7 @@ public static class DocumentService
 
     // ---------- Word ----------
 
-    public static byte[] Word(Procedure p, string number)
+    public static byte[] Word(Procedure p, string number, Func<ProcedureFile, string?>? fileUrl = null)
     {
         using var ms = new MemoryStream();
         using (var doc = WordprocessingDocument.Create(ms, WordprocessingDocumentType.Document))
@@ -133,9 +143,14 @@ public static class DocumentService
                     foreach (var b in HtmlBlocks.Parse(i.Html, i.Number).Where(b => b.Image == null)) body.Append(WordBlock(main, b));
                 }
             }
-            var files = Attachments(p);
+            var files = Attachments(p, fileUrl);
             if (files.Count > 0) body.Append(Para(WRun("4. נספחים", 15, true, Purple)));
-            for (var n = 0; n < files.Count; n++) body.Append(Para(WRun($"4.{n + 1} {files[n]}", 12)));
+            for (var n = 0; n < files.Count; n++)
+            {
+                var (name, url) = files[n];
+                body.Append(Para(WRun($"4.{n + 1} ", 12), url == null ? WRun(name, 12)
+                    : new DocumentFormat.OpenXml.Wordprocessing.Hyperlink(WRun(name, 12, color: Purple, underline: true)) { Id = main.AddHyperlinkRelationship(new Uri(url), true).Id }));
+            }
 
             var head = main.AddNewPart<HeaderPart>();
             var logo = head.AddImagePart(ImagePartType.Png);

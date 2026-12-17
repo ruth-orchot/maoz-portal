@@ -117,7 +117,7 @@ public class DocumentsController(ProcedureService procedures) : BaseController
     {
         await procedures.RequireReadAsync(id, Me);
         var p = await procedures.LoadAsync(id);
-        return File(DocumentService.Pdf(p, await procedures.NumberAsync(p)), "application/pdf", p.Name + ".pdf");
+        return File(DocumentService.Pdf(p, await procedures.NumberAsync(p), procedures.FileUrl), "application/pdf", p.Name + ".pdf");
     }
 
     [HttpGet("procedures/{id:int}/word"), Authorize]
@@ -125,7 +125,7 @@ public class DocumentsController(ProcedureService procedures) : BaseController
     {
         await procedures.RequireReadAsync(id, Me);
         var p = await procedures.LoadAsync(id);
-        return File(DocumentService.Word(p, await procedures.NumberAsync(p)), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", p.Name + ".docx");
+        return File(DocumentService.Word(p, await procedures.NumberAsync(p), procedures.FileUrl), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", p.Name + ".docx");
     }
 }
 

@@ -145,12 +145,13 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
             throw new AppException(kind == FileKind.Video ? "אפשר להעלות סרטון MP4 או WebM." : "סוג הקובץ אינו נתמך.");
         if (fileName.Length > 255) throw new AppException("שם הקובץ ארוך מדי.");
         new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider().TryGetContentType(fileName, out var type);
+        type ??= "application/octet-stream";
 
         var key = $"{Guid.NewGuid():N}{ext}";
-        await storage.SaveAsync(key, content);
+        await storage.SaveAsync(key, content, type, fileName);
         var replaced = kind == FileKind.Video ? p.Files.Where(f => f.Kind == FileKind.Video).ToList() : [];
         replaced.ForEach(f => p.Files.Remove(f));
-        var file = new ProcedureFile { Kind = kind, FileName = fileName, ContentType = type ?? "application/octet-stream", StorageKey = key, Size = size };
+        var file = new ProcedureFile { Kind = kind, FileName = fileName, ContentType = type, StorageKey = key, Size = size };
         p.Files.Add(file);
         await db.SaveChangesAsync();
         foreach (var f in replaced) await storage.DeleteAsync(f.StorageKey);
@@ -173,6 +174,8 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         await RequireReadAsync(f.ProcedureId, me);
         return (f, await storage.OpenAsync(f.StorageKey));
     }
+
+    public string? FileUrl(ProcedureFile f) => storage.UrlOf(f.StorageKey);
 
     public async Task RequireReadAsync(int procedureId, CurrentUser me)
     {

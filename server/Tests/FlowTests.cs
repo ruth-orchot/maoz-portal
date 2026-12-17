@@ -293,15 +293,17 @@ public class FlowTests : IDisposable
     {
         var html = "<h2>כותרת</h2><p><strong>מודגש</strong> <span style=\"color: rgb(230, 0, 0);\">אדום</span></p><ol><li>אחד</li><li class=\"ql-indent-1\">תת</li><li>שניים</li></ol><ul><li>נקודה</li></ul>";
         var id = await Add(Input() with { Process = html });
+        await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1, Admin);
         var p = await procedures.LoadAsync(id);
         Assert.Equal(["3.1.1", "3.1.1.1", "3.1.2"], HtmlBlocks.Parse(html, "3.1").Where(b => b.Marker is not (null or "•")).Select(b => b.Marker!));
         var dir = Environment.GetEnvironmentVariable("MAOZ_DOCS") ?? folder;
         Directory.CreateDirectory(dir);
-        await File.WriteAllBytesAsync(Path.Combine(dir, "t.pdf"), DocumentService.Pdf(p, "07.00.00.01"));
-        var word = DocumentService.Word(p, "07.00.00.01");
+        await File.WriteAllBytesAsync(Path.Combine(dir, "t.pdf"), DocumentService.Pdf(p, "07.00.00.01", f => "https://files.test/" + f.StorageKey));
+        var word = DocumentService.Word(p, "07.00.00.01", f => "https://files.test/" + f.StorageKey);
         await File.WriteAllBytesAsync(Path.Combine(dir, "t.docx"), word);
         using var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(word), false);
         Assert.Empty(new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(doc).Select(e => e.Path?.XPath + " " + e.Description));
+        Assert.Contains(doc.MainDocumentPart!.HyperlinkRelationships, h => h.Uri.AbsoluteUri == "https://files.test/" + p.Files.Single().StorageKey);
         await dispatch.SendNowAsync(id);
         Assert.NotEmpty(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id)));
     }

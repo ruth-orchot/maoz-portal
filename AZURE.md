@@ -117,7 +117,7 @@ Server=tcp:maoz-sql.database.windows.net,1433;Database=MaozProcedures;User ID=ma
 | `App__BaseUrl` | כתובת האתר, כולל https |
 | `App__FirstAdminEmail` | המייל של מנהל המערכת הראשון |
 | `App__FirstAdminName` | שמו |
-| `Storage__ConnectionString` | מ־Storage account → Access keys (לסרטונים ולנספחים) |
+| `Storage__ConnectionString` | מ־Storage account → Access keys (לסרטונים ולנספחים). באותו חשבון, ב־Configuration, ‏**Allow Blob anonymous access** חייב להיות Enabled, אחרת ההעלאה תיכשל. הקונטיינר נוצר לבד |
 
 השם שמוצג לנמענים נקבע ב־Azure: ‏Provision Domains → הדומיין → **MailFrom Addresses**. ייתכן שהשינוי ייפתח רק אחרי הגדלת המכסה.
 
