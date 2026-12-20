@@ -33,7 +33,7 @@ export interface ProcedureText { general: string; purpose: string; definitions: 
 export interface LibraryItem extends ProcedureText { id: number; number: string; name: string; type: ProcedureType; manager: string; effectiveDate: string; expirationDate: string; files: FileInfo[]; }
 export interface Tracking {
   assignmentId: number; fullName: string; email: string; classification: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number;
-  totalQuestions?: number; attempts: number; completedAt?: string; reminderCount: number; mailFailed: boolean; renewalDate?: string;
+  totalQuestions?: number; attempts: number; completedAt?: string; reminderCount: number; lastReminderAt?: string; mailFailed: boolean; renewalDate?: string;
 }
 export interface TrainingRow { id: number; name: string; type: ProcedureType; hasVideo: boolean; questionCount: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; renewalDate?: string; }
 export interface Training extends ProcedureText {

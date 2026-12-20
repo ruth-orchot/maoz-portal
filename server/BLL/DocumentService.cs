@@ -130,7 +130,9 @@ public static class DocumentService
         using (var doc = WordprocessingDocument.Create(ms, WordprocessingDocumentType.Document))
         {
             var main = doc.AddMainDocumentPart();
+            EmbedRubik(main);
             var body = new Body();
+            uint pictures = 10; // מזהי ציור ייחודיים; 1 ו־2 שמורים ללוגו ולסמלים
             main.Document = new DocumentFormat.OpenXml.Wordprocessing.Document(body);
             body.Append(Para(WRun(p.Name, 20, true, Purple)));
             body.Append(Para(WRun($"נוהל מספר {number}  |  אחראי נוהל: {p.Manager?.FullName}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}", 12)));
@@ -140,7 +142,8 @@ public static class DocumentService
                 foreach (var i in s.Items)
                 {
                     body.Append(Para(WRun($"{i.Number} {i.Title}", 12, true)));
-                    foreach (var b in HtmlBlocks.Parse(i.Html, i.Number).Where(b => b.Image == null)) body.Append(WordBlock(main, b));
+                    foreach (var b in HtmlBlocks.Parse(i.Html, i.Number))
+                        if ((b.Image != null ? WordImage(main, b, ++pictures) : WordBlock(main, b)) is { } block) body.Append(block);
                 }
             }
             var files = Attachments(p, fileUrl);
@@ -185,13 +188,95 @@ public static class DocumentService
         return p;
     }
 
+    /// <summary>תמונה שהודבקה בעורך. WebP הופך ל־PNG כי Word לא מציג אותו; תמונה פגומה מושמטת ולא מונעת את הפקת המסמך.</summary>
+    private static Paragraph? WordImage(MainDocumentPart main, HtmlBlock b, uint id)
+    {
+        try
+        {
+            var data = b.Image!;
+            var (w, h) = PixelSize(data) ?? throw new InvalidDataException();
+            var type = data[0] switch { 0x89 => ImagePartType.Png, 0xFF => ImagePartType.Jpeg, (byte)'G' => ImagePartType.Gif, (byte)'B' => ImagePartType.Bmp, _ => ImagePartType.Png };
+            if (data[0] == (byte)'R') data = ToPng(data, w, h);
+            // כמו ב־PDF: עד 380 נקודות לכל כיוון, בלי לעוות
+            double pt = 0.75, scale = Math.Min(1, 380 / Math.Max(w * pt, h * pt));
+            var part = main.AddImagePart(type);
+            part.FeedData(new MemoryStream(data));
+            var p = Para(Picture(main.GetIdOfPart(part), id, Math.Max(1, (int)(w * pt * scale)), Math.Max(1, (int)(h * pt * scale))));
+            p.ParagraphProperties!.Indentation = new Indentation { Left = (240 + b.Indent * 320).ToString() };
+            return p;
+        }
+        catch (Exception) { return null; }
+    }
+
+    private static byte[] ToPng(byte[] data, int w, int h) =>
+        QuestPDF.Fluent.Document.Create(c => c.Page(p => { p.Size(w, h, Unit.Point); p.Margin(0); p.Content().Image(data).FitArea(); }))
+            .GenerateImages(new ImageGenerationSettings { ImageFormat = ImageFormat.Png, RasterDpi = 72 }).First();
+
+    /// <summary>רוחב וגובה בפיקסלים מתוך כותרת הקובץ: PNG, JPEG, GIF, BMP ו־WebP.</summary>
+    public static (int W, int H)? PixelSize(byte[] d)
+    {
+        int Be16(int i) => d[i] << 8 | d[i + 1];
+        int Le16(int i) => d[i] | d[i + 1] << 8;
+        int Le24(int i) => d[i] | d[i + 1] << 8 | d[i + 2] << 16;
+        if (d.Length < 30) return null;
+        if (d[0] == 0x89 && d[1] == 'P') return (Be16(16) << 16 | Be16(18), Be16(20) << 16 | Be16(22));
+        if (d[0] == 'G' && d[1] == 'I') return (Le16(6), Le16(8));
+        if (d[0] == 'B' && d[1] == 'M') return (BitConverter.ToInt32(d, 18), Math.Abs(BitConverter.ToInt32(d, 22)));
+        if (d[0] == 'R' && d[8] == 'W')
+            return (char)d[15] switch
+            {
+                ' ' => (Le16(26) & 0x3FFF, Le16(28) & 0x3FFF),
+                'L' => (1 + ((d[22] & 0x3F) << 8 | d[21]), 1 + ((d[24] & 0xF) << 10 | d[23] << 2 | (d[22] & 0xC0) >> 6)),
+                'X' => (1 + Le24(24), 1 + Le24(27)),
+                _ => null
+            };
+        if (d[0] == 0xFF && d[1] == 0xD8)
+            for (var i = 2; i + 9 < d.Length;)
+            {
+                if (d[i] != 0xFF) { i++; continue; }
+                var m = d[i + 1];
+                if (m is >= 0xC0 and <= 0xCF and not 0xC4 and not 0xC8 and not 0xCC) return (Be16(i + 7), Be16(i + 5));
+                if (m is 0xD8 or 0x01 or (>= 0xD0 and <= 0xD7) or 0xFF) { i += m == 0xFF ? 1 : 2; continue; }
+                i += 2 + Be16(i + 2);
+            }
+        return null;
+    }
+
+    /// <summary>
+    /// מטמיע את Rubik בקובץ (הרישיון OFL מתיר זאת), כדי שהמסמך ייראה כמו ה־PDF גם במחשב שאין בו את הגופן.
+    /// לפי התקן, 32 הבתים הראשונים של כל גופן מוצפנים ב־XOR עם מפתח ה־GUID שלו.
+    /// </summary>
+    private static void EmbedRubik(MainDocumentPart main)
+    {
+        var table = main.AddNewPart<FontTablePart>();
+        string Embed(string style)
+        {
+            var key = Guid.NewGuid().ToString("N").ToUpperInvariant();
+            var k = Convert.FromHexString(key);
+            var font = Asset($"Rubik-{style}.ttf");
+            for (var i = 0; i < 32; i++) font[i] ^= k[15 - i % 16];
+            var part = table.AddFontPart(FontPartType.FontOdttf);
+            part.FeedData(new MemoryStream(font));
+            return table.GetIdOfPart(part) + "|" + Guid.ParseExact(key, "N").ToString("B").ToUpperInvariant();
+        }
+        string[] r = Embed("Regular").Split('|'), b = Embed("Bold").Split('|'), i = Embed("Italic").Split('|'), bi = Embed("BoldItalic").Split('|');
+        table.Fonts = new DocumentFormat.OpenXml.Wordprocessing.Fonts(new DocumentFormat.OpenXml.Wordprocessing.Font(
+            new FontCharSet { Val = "00" }, new FontFamily { Val = FontFamilyValues.Auto }, new Pitch { Val = FontPitchValues.Variable },
+            new EmbedRegularFont { Id = r[0], FontKey = r[1] }, new EmbedBoldFont { Id = b[0], FontKey = b[1] },
+            new EmbedItalicFont { Id = i[0], FontKey = i[1] }, new EmbedBoldItalicFont { Id = bi[0], FontKey = bi[1] })
+        { Name = "Rubik" });
+        main.AddNewPart<DocumentSettingsPart>().Settings = new Settings(new EmbedTrueTypeFonts(), new SaveSubsetFonts());
+        main.AddNewPart<StyleDefinitionsPart>().Styles = new Styles(new DocDefaults(new RunPropertiesDefault(new RunPropertiesBaseStyle(
+            new RunFonts { Ascii = "Rubik", HighAnsi = "Rubik", ComplexScript = "Rubik" }))));
+    }
+
     private static Paragraph Para(params OpenXmlElement[] c) { var p = new Paragraph(new ParagraphProperties { BiDi = new BiDi(), SpacingBetweenLines = new SpacingBetweenLines { After = "100" } }); p.Append(c); return p; }
     private static Paragraph Center(OpenXmlElement c) { var p = Para(c); p.ParagraphProperties!.Justification = new Justification { Val = JustificationValues.Center }; return p; }
 
     private static Run WRun(string text, double size, bool bold = false, string? color = null, bool italic = false, bool underline = false, bool strike = false)
     {
         var half = ((int)(size * 2)).ToString();
-        var props = new RunProperties { RunFonts = new RunFonts { Ascii = "Arial", HighAnsi = "Arial", ComplexScript = "Arial" } };
+        var props = new RunProperties { RunFonts = new RunFonts { Ascii = "Rubik", HighAnsi = "Rubik", ComplexScript = "Rubik" } };
         if (bold) { props.Bold = new Bold(); props.BoldComplexScript = new BoldComplexScript(); }
         if (italic) { props.Italic = new Italic(); props.ItalicComplexScript = new ItalicComplexScript(); }
         if (strike) props.Strike = new Strike();
@@ -227,17 +312,18 @@ public static class DocumentService
         using var wb = new XLWorkbook();
         var s = wb.AddWorksheet("מעקב");
         s.RightToLeft = true;
-        string[] heads = ["עובד", "מייל", "סיווג", "מחזור", "נשלח", "מצב", "תשובות נכונות", "מספר שאלות", "ציון", "ניסיונות", "הושלם", "תזכורות"];
+        string[] heads = ["עובד", "מייל", "סיווג", "סבב", "נשלח", "מצב", "תשובות נכונות", "מספר שאלות", "ציון", "ניסיונות", "הושלם", "ייפתח לחידוש", "תזכורות", "תזכורת אחרונה", "המייל לא נמסר"];
         for (var c = 0; c < heads.Length; c++) s.Cell(1, c + 1).Value = heads[c];
         s.Row(1).Style.Font.Bold = true;
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
             XLCellValue[] v = [r.FullName, r.Email, r.Classification, r.Cycle == 0 ? "" : r.Cycle, r.SentAt, StatusText(r.Status), r.CorrectAnswers, r.TotalQuestions,
-                r.CorrectAnswers is int k ? Rules.Percent(k, r.TotalQuestions ?? 0) : Blank.Value, r.Attempts, r.CompletedAt, r.ReminderCount];
+                r.CorrectAnswers is int k ? Rules.Percent(k, r.TotalQuestions ?? 0) : Blank.Value, r.Attempts, r.CompletedAt,
+                r.RenewalDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : Blank.Value, r.ReminderCount, r.LastReminderAt, r.MailFailed ? "כן" : ""];
             for (var c = 0; c < v.Length; c++) s.Cell(i + 2, c + 1).Value = v[c];
         }
-        s.Column(5).Style.DateFormat.Format = s.Column(11).Style.DateFormat.Format = "dd/MM/yyyy";
+        foreach (var c in new[] { 5, 11, 12, 14 }) s.Column(c).Style.DateFormat.Format = "dd/MM/yyyy";
         s.Columns().AdjustToContents(10.0, 40.0);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);

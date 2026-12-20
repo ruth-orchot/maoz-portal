@@ -14,8 +14,11 @@ var builder = WebApplication.CreateBuilder(args);
 var cfg = builder.Configuration;
 var s = builder.Services;
 
-s.AddDbContext<MaozDbContext>(o => o.UseSqlServer(cfg.GetConnectionString("Maoz")
-    ?? throw new InvalidOperationException("חסרה מחרוזת החיבור ConnectionStrings:Maoz")));
+// appsettings.json מגדיר מחרוזת ריקה, ולכן בודקים גם ריק ולא רק null
+var connection = cfg.GetConnectionString("Maoz");
+if (string.IsNullOrWhiteSpace(connection))
+    throw new InvalidOperationException("חסרה מחרוזת החיבור ConnectionStrings:Maoz");
+s.AddDbContext<MaozDbContext>(o => o.UseSqlServer(connection));
 s.Configure<AppOptions>(cfg.GetSection("App"));
 s.Configure<MailOptions>(cfg.GetSection("Mail"));
 s.Configure<StorageOptions>(cfg.GetSection("Storage"));
@@ -33,7 +36,7 @@ s.AddScoped<MailQueue>().AddScoped<MailSender>().AddScoped<AuthService>().AddSco
  .AddScoped<TrainingService>().AddScoped<ProcedureService>().AddScoped<UserService>().AddScoped<LookupService>();
 s.AddHostedService<MailWorker>().AddHostedService<ScheduleWorker>();
 
-s.AddControllers().AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
+s.AddControllers(o => o.Filters.Add<SizeLimitFilter>()).AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 s.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = FilesLimit.Bytes);
 
 // עוגייה שאינה נגישה ל־JavaScript ואינה נשלחת מאתרים אחרים
@@ -84,6 +87,11 @@ app.Use(async (c, next) =>
     {
         c.Response.StatusCode = ex.Status;
         await c.Response.WriteAsJsonAsync(new { message = ex.Message });
+    }
+    catch (BadHttpRequestException ex) when (ex.StatusCode == 413 && !c.Response.HasStarted)
+    {
+        c.Response.StatusCode = 413;
+        await c.Response.WriteAsJsonAsync(new { message = SizeLimitFilter.TooLarge });
     }
 });
 if (!app.Environment.IsDevelopment()) { app.UseHsts(); app.UseHttpsRedirection(); }

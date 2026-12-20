@@ -346,7 +346,9 @@ public class FlowTests : IDisposable
     public async Task Documents_are_generated()
     {
         var html = "<h2>כותרת</h2><p><strong>מודגש</strong> <span style=\"color: rgb(230, 0, 0);\">אדום</span></p><ol><li>אחד</li><li class=\"ql-indent-1\">תת</li><li>שניים</li></ol><ul><li>נקודה</li></ul>";
-        var id = await Add(Input() with { Process = html });
+        const string png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+        const string webp = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+        var id = await Add(Input() with { Process = html + $"<p><img src=\"data:image/png;base64,{png}\"></p><p><img src=\"data:image/webp;base64,{webp}\"></p>" });
         await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1);
         var p = await procedures.LoadAsync(id);
         Assert.Equal(["3.1.1", "3.1.1.1", "3.1.2"], HtmlBlocks.Parse(html, "3.1").Where(b => b.Marker is not (null or "•")).Select(b => b.Marker!));
@@ -358,9 +360,19 @@ public class FlowTests : IDisposable
         using var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(word), false);
         Assert.Empty(new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(doc).Select(e => e.Path?.XPath + " " + e.Description));
         Assert.Contains("אחראי נוהל: " + admin.FullName, doc.MainDocumentPart!.Document.InnerText);
+        // התמונות שהודבקו נכנסות (WebP כ־PNG), והגופן Rubik מוטמע
+        Assert.Equal(2, doc.MainDocumentPart!.ImageParts.Count());
+        Assert.All(doc.MainDocumentPart.ImageParts, i => Assert.Equal("image/png", i.ContentType));
+        Assert.Equal(4, doc.MainDocumentPart.FontTablePart!.FontParts.Count());
+        Assert.Equal((1, 1), DocumentService.PixelSize(Convert.FromBase64String(webp)));
         Assert.Contains(doc.MainDocumentPart!.HyperlinkRelationships, h => h.Uri.AbsoluteUri == "https://files.test/" + p.Files.Single().StorageKey);
         await dispatch.SendNowAsync(id);
-        Assert.NotEmpty(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id)));
+        using var xlsx = new XLWorkbook(new MemoryStream(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id))));
+        var heads = xlsx.Worksheet(1).Row(1).CellsUsed().Select(c => c.GetString()).ToList();
+        Assert.Contains("סבב", heads);
+        Assert.Contains("ייפתח לחידוש", heads);
+        Assert.Contains("תזכורת אחרונה", heads);
+        Assert.Contains("המייל לא נמסר", heads);
     }
 
     [Fact]
