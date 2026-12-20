@@ -4,12 +4,13 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { Api } from '../core/api';
 import { errorText } from '../core/auth';
+import { LOGO } from '../core/images';
 import { UI } from '../core/ui';
 
 @Component({
   standalone: true, imports: [UI, FormsModule],
   template: `
-  <main class="enter"><img src="assets/logo.svg" alt="מעוז, רפואה מקצועית בגישה אנושית">
+  <main class="enter"><img [src]="logo" alt="מעוז, רפואה מקצועית בגישה אנושית">
     <form *ngIf="!done" (ngSubmit)="save()"><h1>קביעת סיסמה</h1><p>לפחות 10 תווים.</p>
       <label class="f">סיסמה חדשה<input id="p1" name="p1" type="password" dir="ltr" autocomplete="new-password" [(ngModel)]="p1"></label>
       <label class="f">הסיסמה שוב<input id="p2" name="p2" type="password" dir="ltr" autocomplete="new-password" [(ngModel)]="p2"></label>
@@ -19,6 +20,7 @@ import { UI } from '../core/ui';
   </main>`
 })
 export class SetPasswordComponent {
+  logo = LOGO;
   private api = inject(Api); private token = inject(ActivatedRoute).snapshot.fragment ?? '';
   p1 = ''; p2 = ''; error = ''; busy = false; done = false;
   save() {

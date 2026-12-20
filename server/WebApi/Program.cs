@@ -53,7 +53,7 @@ s.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie
         var db = c.HttpContext.RequestServices.GetRequiredService<MaozDbContext>();
         var id = int.Parse(c.Principal!.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var u = await db.Users.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id);
-        if (u is not { IsActive: true } || u.SecurityStamp != c.Principal!.FindFirstValue("stamp") || u.Role.ToString() != c.Principal!.FindFirstValue(ClaimTypes.Role))
+        if (u is not { IsActive: true } || u.SecurityStamp != c.Principal!.FindFirstValue("stamp") || Roles.Of(u) != c.Principal!.FindFirstValue(ClaimTypes.Role))
         {
             c.RejectPrincipal();
             await c.HttpContext.SignOutAsync();
@@ -63,8 +63,7 @@ s.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie
 s.AddAuthorization(o =>
 {
     o.FallbackPolicy = o.DefaultPolicy; // כל נתיב דורש כניסה, אלא אם סומן אחרת במפורש
-    o.AddPolicy("Manage", p => p.RequireRole(nameof(UserRole.Admin), nameof(UserRole.ProcedureManager)));
-    o.AddPolicy("Admin", p => p.RequireRole(nameof(UserRole.Admin)));
+    o.AddPolicy(Roles.Manager, p => p.RequireRole(Roles.Manager));
 });
 s.AddRateLimiter(o =>
 {

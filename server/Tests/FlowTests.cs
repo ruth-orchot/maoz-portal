@@ -24,7 +24,7 @@ public class FlowTests : IDisposable
     private readonly string folder = Path.Combine(Path.GetTempPath(), "maoz-" + Guid.NewGuid().ToString("N"));
     private readonly Classification office = new() { Name = "מטה" }, hospice = new() { Name = "הוספיס" };
     private readonly User admin;
-    private CurrentUser Admin => new(admin.Id, UserRole.Admin);
+    private CurrentUser Admin => new(admin.Id, true);
 
     public FlowTests()
     {
@@ -33,11 +33,11 @@ public class FlowTests : IDisposable
         db.Database.EnsureCreated();
         var mail = new MailQueue(db, clock, Options.Create(new AppOptions()));
         dispatch = new(db, clock, mail, NullLogger<DispatchService>.Instance);
-        training = new(db, clock);
+        training = new(db, clock, dispatch);
         auth = new(db, clock, mail);
         users = new(db, clock, auth, dispatch);
         procedures = new(db, clock, new LocalStorage(Options.Create(new StorageOptions { Folder = folder })));
-        admin = new() { FullName = "מנהלת", Email = "a@x.co", Classification = office, Role = UserRole.Admin };
+        admin = new() { FullName = "מנהלת", Email = "a@x.co", Classification = office, IsManager = true };
         db.AddRange(admin, hospice, new Topic { Name = "כללי", Code = "07", Level = 1 });
         db.SaveChanges();
     }
@@ -51,9 +51,9 @@ public class FlowTests : IDisposable
         return u;
     }
 
-    private ProcedureInput Input(ProcedureType type = ProcedureType.Annual, int questions = 5, int month = 2, bool auto = true, bool future = false, params int[] audience) =>
-        new("נוהל", db.Topics.First().Id, null, null, admin.Id, new(2026, 1, 1), new(2030, 1, 1), "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>",
-            type, month, 1, auto, future, [.. audience],
+    private ProcedureInput Input(ProcedureType type = ProcedureType.Policy, int questions = 5, params int[] audience) =>
+        new("נוהל", db.Topics.First().Id, null, null, new(2026, 1, 1), new(2030, 1, 1), "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>",
+            type, [.. audience],
             [.. Enumerable.Range(1, questions).Select(n => new QuestionDto("שאלה " + n, [new("נכון", true), new("לא", false)]))]);
 
     private Task<int> Add(ProcedureInput i) => procedures.SaveAsync(null, i, Admin);
@@ -79,28 +79,81 @@ public class FlowTests : IDisposable
         Assert.Equal(0, await dispatch.SendNowAsync(id));
     }
 
+    private async Task<int> On(DateTime day) { clock.Value = day; return await dispatch.RunScheduledAsync(); }
+
     [Fact]
-    public async Task Annual_procedure_is_sent_again_next_year_and_replaces_open_one()
+    public async Task Training_reopens_a_month_before_a_year_since_each_employee_completed_it()
     {
-        await Add(Input());
-        Assert.Equal(0, await dispatch.RunScheduledAsync()); // המועד ל־2026 עבר לפני שהנוהל הוגדר
-        clock.Value = new(2027, 1, 31, 9, 0, 0);
-        Assert.Equal(0, await dispatch.RunScheduledAsync());
-        clock.Value = new(2027, 2, 3, 9, 0, 0); // השרת היה כבוי ב־1 בפברואר
-        Assert.Equal(1, await dispatch.RunScheduledAsync());
-        Assert.Equal(0, await dispatch.RunScheduledAsync());
-        clock.Value = new(2028, 2, 1, 9, 0, 0);
-        Assert.Equal(1, await dispatch.RunScheduledAsync());
-        Assert.Equal([AssignmentStatus.Superseded, AssignmentStatus.Open], await db.Assignments.OrderBy(a => a.Cycle).Select(a => a.Status).ToListAsync());
-        Assert.Single(await training.ListAsync(admin.Id));
+        var b = Employee("b", office);
+        var id = await Add(Input());
+        Assert.Equal(0, await On(new(2027, 1, 1, 9, 0, 0))); // לפני השליחה הראשונה שום דבר לא יוצא לבד
+        Assert.Equal(2, await dispatch.SendNowAsync(id));
+        clock.Value = new(2027, 3, 10, 9, 0, 0);
+        await Answer(await db.Assignments.SingleAsync(a => a.UserId == admin.Id), 5);
+        clock.Value = new(2027, 5, 20, 9, 0, 0);
+        await Answer(await db.Assignments.SingleAsync(a => a.UserId == b.Id), 5);
+        Assert.Equal(0, await dispatch.SendNowAsync(id));
+
+        Assert.Equal(0, await On(new(2028, 2, 9, 9, 0, 0)));
+        Assert.Equal(1, await On(new(2028, 2, 10, 9, 0, 0)));
+        Assert.Equal(0, await On(new(2028, 2, 10, 10, 0, 0)));
+        Assert.Contains("10/03/2028", (await db.OutgoingMails.OrderBy(m => m.Id).LastAsync()).Body);
+        Assert.Equal(1, await On(new(2028, 4, 20, 9, 0, 0)));
+        Assert.Equal([1, 2], await db.Assignments.Where(a => a.UserId == admin.Id).OrderBy(a => a.Cycle).Select(a => a.Cycle).ToListAsync());
+
+        // השלים באיחור: השנה הבאה נספרת מההשלמה בפועל, והדרכה פתוחה לא נפתחת פעמיים
+        Assert.Equal(0, await On(new(2029, 6, 1, 9, 0, 0)));
+        await Answer(await db.Assignments.SingleAsync(a => a.UserId == admin.Id && a.Cycle == 2), 5);
+        Assert.Equal(0, await On(new(2029, 6, 2, 9, 0, 0)));
+        Assert.Equal(new DateOnly(2030, 5, 1), (await training.ListAsync(admin.Id)).Single(r => r.RenewalDate != null).RenewalDate);
+        var row = (await users.ListAsync()).Single(u => u.Id == admin.Id);
+        Assert.Equal((1, 1), (row.Completed, row.Total));
     }
 
     [Fact]
-    public async Task Manual_annual_procedure_is_not_sent_automatically()
+    public async Task Employee_added_later_gets_published_trainings_automatically()
     {
-        await Add(Input(auto: false));
-        clock.Value = new(2027, 2, 2, 9, 0, 0);
+        await dispatch.SendNowAsync(await Add(Input()));
+        await Add(Input()); // טרם נשלח
+        await users.SaveAsync(null, new("ותיק", "old@x.co", office.Id, false, false, true, false), Admin);
+        Assert.Equal(1, await dispatch.RunScheduledAsync());
         Assert.Equal(0, await dispatch.RunScheduledAsync());
+    }
+
+    [Fact]
+    public async Task Employee_stops_being_new_after_passing_all_new_employee_trainings()
+    {
+        await Add(Input(ProcedureType.NewEmployee)); await Add(Input(ProcedureType.NewEmployee)); await Add(Input());
+        var id = (await users.SaveAsync(null, new("חדש", "n@x.co", office.Id, true, false, true, false), Admin)).Id;
+        var mine = await db.Assignments.Where(a => a.UserId == id && a.Procedure!.Type == ProcedureType.NewEmployee).ToListAsync();
+        Assert.Equal(2, mine.Count);
+        await Answer(mine[0], 5);
+        Assert.Equal(0, await dispatch.FinishOnboardingAsync());
+        Assert.False((await Answer(mine[1], 2)).Passed);
+        Assert.True((await db.Users.SingleAsync(u => u.Id == id)).IsNewEmployee);
+        await Answer(mine[1], 5);
+        Assert.False((await db.Users.SingleAsync(u => u.Id == id)).IsNewEmployee);
+        // הדרכה לעובד חדש אינה חוזרת
+        Assert.Equal(0, await On(new(2028, 6, 1, 9, 0, 0)));
+    }
+
+    [Fact]
+    public async Task Library_is_open_to_everyone_and_holds_only_procedures_in_force()
+    {
+        var e = new CurrentUser(Employee("e", office).Id, false);
+        var policy = await Add(Input(ProcedureType.Policy, 5, hospice.Id));
+        var protocol = await Add(Input(ProcedureType.Protocol, 0));
+        var course = await Add(Input(ProcedureType.Course));
+        var expired = await Add(Input() with { ExpirationDate = new(2026, 2, 1) });
+        var draft = await Add(Input() with { Process = "" });
+        Assert.Equal([policy, protocol], (await procedures.LibraryAsync()).Select(r => r.Id).Order());
+        await procedures.RequireReadAsync(policy, e);
+        foreach (var id in new[] { course, expired, draft })
+        {
+            await Assert.ThrowsAsync<AppException>(() => procedures.RequireReadAsync(id, e));
+            await Assert.ThrowsAsync<AppException>(() => procedures.LibraryItemAsync(id));
+        }
+        Assert.DoesNotContain("שאלה", System.Text.Json.JsonSerializer.Serialize(await procedures.LibraryItemAsync(policy), new System.Text.Json.JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
     }
 
     [Fact]
@@ -109,13 +162,12 @@ public class FlowTests : IDisposable
         await Add(Input(audience: hospice.Id));
         await Add(Input(audience: office.Id));
         await Add(Input(ProcedureType.NewEmployee));
-        await dispatch.SendNowAsync(await Add(Input(ProcedureType.OneTime, future: true)));
-        await dispatch.SendNowAsync(await Add(Input(ProcedureType.OneTime)));
+        await Add(Input(ProcedureType.Course));
         await Add(Input(questions: 0)); // לא מוכן, לא נשלח
-        var r = await users.SaveAsync(null, new("חדש", "New@X.co", hospice.Id, true, UserRole.Employee, true, true), Admin);
+        var r = await users.SaveAsync(null, new("חדש", "New@X.co", hospice.Id, true, false, true, true), Admin);
         Assert.Equal(3, r.Assigned);
-        Assert.Equal(0, (await users.SaveAsync(r.Id, new("חדש", "new@x.co", hospice.Id, true, UserRole.Employee, true, false), Admin)).Assigned);
-        Assert.Equal(0, (await users.SaveAsync(null, new("ותיק", "old@x.co", hospice.Id, false, UserRole.Employee, true, false), Admin)).Assigned);
+        Assert.Equal(0, (await users.SaveAsync(r.Id, new("חדש", "new@x.co", hospice.Id, true, false, true, false), Admin)).Assigned);
+        Assert.Equal(0, (await users.SaveAsync(null, new("ותיק", "old@x.co", hospice.Id, false, false, true, false), Admin)).Assigned);
     }
 
     [Fact]
@@ -134,8 +186,8 @@ public class FlowTests : IDisposable
     [Fact]
     public async Task Video_must_be_watched_and_other_employees_cannot_open_training()
     {
-        var id = await Add(Input());
-        await procedures.AddFileAsync(id, FileKind.Video, "v.mp4", new MemoryStream([1, 2]), 2, Admin);
+        var id = await Add(Input(ProcedureType.Course));
+        await procedures.AddFileAsync(id, FileKind.Video, "v.mp4", new MemoryStream([1, 2]), 2);
         await dispatch.SendNowAsync(id);
         var a = await db.Assignments.SingleAsync();
         await Assert.ThrowsAsync<AppException>(() => training.LearnedAsync(a.Id, a.UserId));
@@ -144,25 +196,24 @@ public class FlowTests : IDisposable
         var other = Employee("z", office);
         Assert.Equal(404, (await Assert.ThrowsAsync<AppException>(() => training.GetAsync(a.Id, other.Id))).Status);
         var file = await db.ProcedureFiles.SingleAsync();
-        Assert.Equal(404, (await Assert.ThrowsAsync<AppException>(() => procedures.OpenFileAsync(file.Id, new(other.Id, UserRole.Employee)))).Status);
-        await Assert.ThrowsAsync<AppException>(() => procedures.AddFileAsync(id, FileKind.Attachment, "x.html", new MemoryStream(), 0, Admin));
+        Assert.Equal(404, (await Assert.ThrowsAsync<AppException>(() => procedures.OpenFileAsync(file.Id, new(other.Id, false)))).Status);
+        await Assert.ThrowsAsync<AppException>(() => procedures.AddFileAsync(id, FileKind.Attachment, "x.html", new MemoryStream(), 0));
     }
 
     [Fact]
-    public async Task Reminders_are_weekly_for_annual_until_passed()
+    public async Task Reminders_start_a_month_after_receiving_and_then_weekly_until_passed()
     {
+        clock.Value = new(2027, 2, 10, 9, 0, 0);
         await dispatch.SendNowAsync(await Add(Input()));
-        await dispatch.SendNowAsync(await Add(Input(ProcedureType.OneTime)));
-        clock.Value = clock.Value.AddDays(6);
-        Assert.Equal(0, await dispatch.RunRemindersAsync());
-        clock.Value = clock.Value.AddDays(1).AddHours(-1);
-        Assert.Equal(1, await dispatch.RunRemindersAsync());
-        Assert.Equal(0, await dispatch.RunRemindersAsync());
-        clock.Value = clock.Value.AddDays(7);
-        Assert.Equal(1, await dispatch.RunRemindersAsync());
-        await Answer(await db.Assignments.SingleAsync(a => a.Procedure!.Type == ProcedureType.Annual), 5);
-        clock.Value = clock.Value.AddDays(7);
-        Assert.Equal(0, await dispatch.RunRemindersAsync());
+        async Task<int> Remind(int month, int day, int hour = 9) { clock.Value = new(2027, month, day, hour, 0, 0); return await dispatch.RunRemindersAsync(); }
+        Assert.Equal(0, await Remind(2, 17));
+        Assert.Equal(0, await Remind(3, 9));
+        Assert.Equal(1, await Remind(3, 10, 8));
+        Assert.Equal(0, await Remind(3, 10));
+        Assert.Equal(0, await Remind(3, 16));
+        Assert.Equal(1, await Remind(3, 17));
+        await Answer(await db.Assignments.SingleAsync(), 5);
+        Assert.Equal(0, await Remind(3, 24));
     }
 
     [Fact]
@@ -180,12 +231,15 @@ public class FlowTests : IDisposable
     }
 
     [Fact]
-    public async Task Only_owner_or_admin_can_edit()
+    public async Task Owner_is_the_manager_who_added_the_procedure_and_type_can_be_corrected()
     {
         var id = await Add(Input());
+        await dispatch.SendNowAsync(id);
         var m = Employee("m", office);
-        var me = new CurrentUser(m.Id, UserRole.ProcedureManager);
-        Assert.Equal(403, (await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, Input(), me))).Status);
+        await procedures.SaveAsync(id, Input(ProcedureType.Protocol), new(m.Id, true));
+        var p = await procedures.GetAsync(id);
+        Assert.Equal((admin.FullName, ProcedureType.Protocol), (p.Manager, p.Data.Type));
+        await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, Input(ProcedureType.NewEmployee), Admin));
     }
 
     [Fact]
@@ -195,7 +249,7 @@ public class FlowTests : IDisposable
         var before = await db.Questions.Select(q => q.Id).ToListAsync();
         await procedures.SaveAsync(id, Input() with { Name = "שם אחר" }, Admin);
         Assert.Equal(before, await db.Questions.Select(q => q.Id).ToListAsync());
-        Assert.Equal("07.00.00.01", (await procedures.GetAsync(id, Admin)).Number);
+        Assert.Equal("07.00.00.01", (await procedures.GetAsync(id)).Number);
     }
 
     [Fact]
@@ -293,7 +347,7 @@ public class FlowTests : IDisposable
     {
         var html = "<h2>כותרת</h2><p><strong>מודגש</strong> <span style=\"color: rgb(230, 0, 0);\">אדום</span></p><ol><li>אחד</li><li class=\"ql-indent-1\">תת</li><li>שניים</li></ol><ul><li>נקודה</li></ul>";
         var id = await Add(Input() with { Process = html });
-        await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1, Admin);
+        await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1);
         var p = await procedures.LoadAsync(id);
         Assert.Equal(["3.1.1", "3.1.1.1", "3.1.2"], HtmlBlocks.Parse(html, "3.1").Where(b => b.Marker is not (null or "•")).Select(b => b.Marker!));
         var dir = Environment.GetEnvironmentVariable("MAOZ_DOCS") ?? folder;
@@ -303,6 +357,7 @@ public class FlowTests : IDisposable
         await File.WriteAllBytesAsync(Path.Combine(dir, "t.docx"), word);
         using var doc = DocumentFormat.OpenXml.Packaging.WordprocessingDocument.Open(new MemoryStream(word), false);
         Assert.Empty(new DocumentFormat.OpenXml.Validation.OpenXmlValidator().Validate(doc).Select(e => e.Path?.XPath + " " + e.Description));
+        Assert.Contains("אחראי נוהל: " + admin.FullName, doc.MainDocumentPart!.Document.InnerText);
         Assert.Contains(doc.MainDocumentPart!.HyperlinkRelationships, h => h.Uri.AbsoluteUri == "https://files.test/" + p.Files.Single().StorageKey);
         await dispatch.SendNowAsync(id);
         Assert.NotEmpty(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id)));

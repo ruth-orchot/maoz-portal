@@ -15,7 +15,7 @@ namespace WebApi.Controllers;
 public abstract class BaseController : ControllerBase
 {
     protected const string Xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    protected CurrentUser Me => new(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!), Enum.Parse<UserRole>(User.FindFirstValue(ClaimTypes.Role)!));
+    protected CurrentUser Me => new(int.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!), User.IsInRole(Roles.Manager));
 }
 
 [Route("api/auth"), EnableRateLimiting("auth")]
@@ -27,7 +27,7 @@ public class AuthController(AuthService auth, MaozDbContext db) : BaseController
     public async Task Code(CodeInput i)
     {
         var u = await auth.VerifyCodeAsync(i);
-        Claim[] claims = [new(ClaimTypes.NameIdentifier, u.Id.ToString()), new(ClaimTypes.Role, u.Role.ToString()), new("stamp", u.SecurityStamp)];
+        Claim[] claims = [new(ClaimTypes.NameIdentifier, u.Id.ToString()), new(ClaimTypes.Role, Roles.Of(u)), new("stamp", u.SecurityStamp)];
         await HttpContext.SignInAsync(new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)));
     }
 
@@ -36,10 +36,10 @@ public class AuthController(AuthService auth, MaozDbContext db) : BaseController
     [HttpPost("logout"), AllowAnonymous] public Task Logout() => HttpContext.SignOutAsync();
 
     [HttpGet("me"), DisableRateLimiting]
-    public Task<MeDto> GetMe() => db.Users.Where(u => u.Id == Me.Id).Select(u => new MeDto(u.Id, u.FullName, u.Email, u.Role, u.Classification!.Name)).SingleAsync();
+    public Task<MeDto> GetMe() => db.Users.Where(u => u.Id == Me.Id).Select(u => new MeDto(u.Id, u.FullName, u.Email, u.IsManager, u.Classification!.Name)).SingleAsync();
 }
 
-[Route("api/users"), Authorize("Admin")]
+[Route("api/users"), Authorize(Roles.Manager)]
 public class UsersController(UserService users, MaozDbContext db) : BaseController
 {
     [HttpGet] public Task<List<UserDto>> List() => users.ListAsync();
@@ -54,15 +54,12 @@ public class UsersController(UserService users, MaozDbContext db) : BaseControll
     public async Task<IActionResult> Template() => File(UserService.Template(await db.Classifications.Where(c => c.IsActive).Select(c => c.Name).ToListAsync()), Xlsx, "קליטת עובדים.xlsx");
 }
 
-[Route("api/lookups"), Authorize("Manage")]
+[Route("api/lookups"), Authorize(Roles.Manager)]
 public class LookupsController(LookupService lookups, MaozDbContext db) : BaseController
 {
-    [HttpGet("managers")]
-    public async Task<object> Managers() => await db.Users.Where(u => u.IsActive && u.Role != UserRole.Employee).OrderBy(u => u.FullName).Select(u => new { u.Id, Name = u.FullName }).ToListAsync();
-
     [HttpGet("classifications")] public Task<List<Classification>> Classifications() => db.Classifications.OrderBy(c => c.Name).ToListAsync();
-    [HttpPost("classifications"), Authorize("Admin")] public Task AddClassification(NameInput i) => lookups.SaveClassificationAsync(null, i);
-    [HttpPut("classifications/{id:int}"), Authorize("Admin")] public Task UpdateClassification(int id, NameInput i) => lookups.SaveClassificationAsync(id, i);
+    [HttpPost("classifications")] public Task AddClassification(NameInput i) => lookups.SaveClassificationAsync(null, i);
+    [HttpPut("classifications/{id:int}")] public Task UpdateClassification(int id, NameInput i) => lookups.SaveClassificationAsync(id, i);
 
     [HttpGet("topics")] public Task<List<Topic>> Topics() => db.Topics.OrderBy(t => t.Code).ToListAsync();
     [HttpPost("topics")] public Task AddTopic(TopicInput i) => lookups.SaveTopicAsync(null, i);
@@ -74,11 +71,11 @@ public class LookupsController(LookupService lookups, MaozDbContext db) : BaseCo
     [HttpDelete("definitions/{id:int}")] public Task DeleteDefinition(int id) => lookups.DeleteDefinitionAsync(id);
 }
 
-[Route("api/procedures"), Authorize("Manage")]
+[Route("api/procedures"), Authorize(Roles.Manager)]
 public class ProceduresController(ProcedureService procedures, DispatchService dispatch) : BaseController
 {
     [HttpGet] public Task<List<ProcedureRow>> List() => procedures.ListAsync();
-    [HttpGet("{id:int}")] public Task<ProcedureDto> Get(int id) => procedures.GetAsync(id, Me);
+    [HttpGet("{id:int}")] public Task<ProcedureDto> Get(int id) => procedures.GetAsync(id);
     [HttpPost] public Task<int> Add(ProcedureInput i) => procedures.SaveAsync(null, i, Me);
     [HttpPut("{id:int}")] public Task<int> Update(int id, ProcedureInput i) => procedures.SaveAsync(id, i, Me);
 
@@ -86,22 +83,30 @@ public class ProceduresController(ProcedureService procedures, DispatchService d
     public async Task<FileDto> AddFile(int id, FileKind kind, IFormFile file)
     {
         await using var s = file.OpenReadStream();
-        return await procedures.AddFileAsync(id, kind, file.FileName, s, file.Length, Me);
+        return await procedures.AddFileAsync(id, kind, file.FileName, s, file.Length);
     }
-    [HttpDelete("{id:int}/files/{fileId:int}")] public Task DeleteFile(int id, int fileId) => procedures.DeleteFileAsync(id, fileId, Me);
+    [HttpDelete("{id:int}/files/{fileId:int}")] public Task DeleteFile(int id, int fileId) => procedures.DeleteFileAsync(id, fileId);
 
-    [HttpPost("{id:int}/send")] public async Task<int> Send(int id) { await procedures.LoadForEditAsync(id, Me); return await dispatch.SendNowAsync(id); }
-    [HttpPost("{id:int}/remind")] public async Task<int> Remind(int id) { await procedures.LoadForEditAsync(id, Me); return await dispatch.RemindNowAsync(id); }
-    [HttpGet("{id:int}/tracking")] public async Task<List<TrackingRow>> Tracking(int id) { await procedures.LoadForEditAsync(id, Me); return await procedures.TrackingAsync(id); }
+    [HttpPost("{id:int}/send")] public Task<int> Send(int id) => dispatch.SendNowAsync(id);
+    [HttpPost("{id:int}/remind")] public Task<int> Remind(int id) => dispatch.RemindNowAsync(id);
+    [HttpGet("{id:int}/tracking")] public Task<List<TrackingRow>> Tracking(int id) => procedures.TrackingAsync(id);
     [HttpGet("{id:int}/tracking/xlsx")]
     public async Task<IActionResult> Export(int id)
     {
-        var p = await procedures.LoadForEditAsync(id, Me);
+        var p = await procedures.LoadAsync(id);
         return File(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id)), Xlsx, $"מעקב {p.Name}.xlsx");
     }
 }
 
-/// <summary>צפייה בקבצים ובמסמכים, למנהלים ולעובדים שהנוהל נשלח אליהם.</summary>
+/// <summary>ספריית הנהלים והפרוטוקולים, לכל עובד מחובר.</summary>
+[Route("api/library")]
+public class LibraryController(ProcedureService procedures) : BaseController
+{
+    [HttpGet] public Task<List<LibraryRow>> List() => procedures.LibraryAsync();
+    [HttpGet("{id:int}")] public Task<LibraryDto> Get(int id) => procedures.LibraryItemAsync(id);
+}
+
+/// <summary>צפייה בקבצים ובמסמכים: למנהלים הכול, לעובדים מה שבספרייה ומה שנשלח אליהם.</summary>
 [Route("api")]
 public class DocumentsController(ProcedureService procedures) : BaseController
 {

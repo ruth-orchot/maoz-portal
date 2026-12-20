@@ -1,6 +1,7 @@
 import { CommonModule } from '@angular/common';
 import { Component, ElementRef, EventEmitter, inject, Injectable, Input, OnChanges, Output, ViewChild } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { MARK } from './images';
 
 @Injectable({ providedIn: 'root' })
 export class Toast {
@@ -33,8 +34,8 @@ export class DialogComponent implements OnChanges {
 
 @Component({
   selector: 'app-hero', standalone: true,
-  template: `<div class="hero"><img src="assets/mark-white.svg" alt=""><div class="w"><div class="t"><h1>{{title}}</h1><p>{{sub}}</p></div><div class="row"><ng-content></ng-content></div></div></div>`
+  template: `<div class="hero"><img [src]="mark" alt=""><div class="w"><div class="t"><h1>{{title}}</h1><p>{{sub}}</p></div><div class="row"><ng-content></ng-content></div></div></div>`
 })
-export class HeroComponent { @Input() title = ''; @Input() sub = ''; }
+export class HeroComponent { mark = MARK; @Input() title = ''; @Input() sub = ''; }
 
 export const UI = [CommonModule, RouterLink, DialogComponent, HeroComponent] as const;

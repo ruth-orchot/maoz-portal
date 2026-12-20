@@ -12,42 +12,53 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
     private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Manager).Include(p => p.Audience).Include(p => p.Files)
         .Include(p => p.Questions).ThenInclude(q => q.Options).AsSplitQuery();
 
-    public static bool CanEdit(Procedure p, CurrentUser me) => me.IsAdmin || (me.CanManage && p.ManagerId == me.Id);
-
     public async Task<List<ProcedureRow>> ListAsync()
     {
         var today = clock.Today;
         var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id);
         return (await Full.AsNoTracking().ToListAsync()).Select(p => new ProcedureRow(p.Id, Rules.Number(p, topics), p.Name, topics[p.Topic1Id].Name,
-            p.Manager!.FullName, p.Type, p.Audience.Select(c => c.Name).ToList(), p.Audience.Select(c => c.Id).ToList(), p.AnnualMonth, p.AnnualDay, p.AutoSend,
+            p.Manager!.FullName, p.Type, p.Audience.Select(c => c.Name).ToList(), p.Audience.Select(c => c.Id).ToList(),
             p.LastSentAt, p.Files.Any(f => f.Kind == FileKind.Video), p.Questions.Count, p.EffectiveDate, p.ExpirationDate, Rules.InForce(p, today), Rules.Missing(p)))
             .OrderBy(r => r.Number).ToList();
     }
 
     public async Task<Procedure> LoadAsync(int id) => await Full.FirstOrDefaultAsync(p => p.Id == id) ?? throw AppException.NotFound("הנוהל");
 
-    public async Task<Procedure> LoadForEditAsync(int id, CurrentUser me)
-    {
-        var p = await LoadAsync(id);
-        return CanEdit(p, me) ? p : throw AppException.Forbidden();
-    }
-
     public async Task<string> NumberAsync(Procedure p) => Rules.Number(p, await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id));
 
-    public async Task<ProcedureDto> GetAsync(int id, CurrentUser me)
+    public async Task<ProcedureDto> GetAsync(int id)
     {
         var p = await LoadAsync(id);
-        var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.ManagerId, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
-            p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type, p.AnnualMonth, p.AnnualDay, p.AutoSend, p.SendToFutureEmployees,
+        var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
+            p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type,
             p.Audience.Select(c => c.Id).ToList(), ToDto(p.Questions));
-        return new(p.Id, await NumberAsync(p), CanEdit(p, me), data, p.Manager!.FullName,
-            p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt,
-            DispatchService.NextAnnualDate(p, clock.Today), Rules.Missing(p));
+        return new(p.Id, await NumberAsync(p), data, p.Manager!.FullName,
+            p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt, Rules.Missing(p));
+    }
+
+    // ---------- ספרייה: קריאה בלבד, לכל העובדים ----------
+
+    public async Task<List<LibraryRow>> LibraryAsync()
+    {
+        var today = clock.Today;
+        var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id);
+        var list = await db.Procedures.AsNoTracking().Include(p => p.Manager).Include(p => p.Audience).AsSplitQuery()
+            .Where(p => (p.Type == ProcedureType.Policy || p.Type == ProcedureType.Protocol) && p.EffectiveDate <= today && p.ExpirationDate >= today).ToListAsync();
+        return list.Where(p => Rules.InLibrary(p, today)).Select(p => new LibraryRow(p.Id, Rules.Number(p, topics), p.Name, p.Type, topics[p.Topic1Id].Name,
+            p.Audience.Select(c => c.Name).ToList(), p.Manager!.FullName, p.ExpirationDate)).OrderBy(r => r.Number).ToList();
+    }
+
+    public async Task<LibraryDto> LibraryItemAsync(int id)
+    {
+        var p = await db.Procedures.AsNoTracking().Include(x => x.Manager).Include(x => x.Files).FirstOrDefaultAsync(x => x.Id == id);
+        if (p == null || !Rules.InLibrary(p, clock.Today)) throw AppException.NotFound("הנוהל");
+        return new(p.Id, await NumberAsync(p), p.Name, p.Type, p.Manager!.FullName, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose, p.Definitions,
+            p.Responsibility, p.AppliesTo, p.Process, p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList());
     }
 
     public async Task<int> SaveAsync(int? id, ProcedureInput i, CurrentUser me)
     {
-        var p = id == null ? new Procedure { ManagerId = me.Id } : await LoadForEditAsync(id.Value, me);
+        var p = id == null ? new Procedure { ManagerId = me.Id } : await LoadAsync(id.Value);
         await ValidateAsync(i, p);
 
         var topicsChanged = id == null || p.Topic1Id != i.Topic1Id || p.Topic2Id != i.Topic2Id || p.Topic3Id != i.Topic3Id;
@@ -56,25 +67,10 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
                 .MaxAsync(x => (int?)x.SerialNumber) ?? 0);
         (p.Topic1Id, p.Topic2Id, p.Topic3Id) = (i.Topic1Id, i.Topic2Id, i.Topic3Id);
 
-        if (i.ManagerId != p.ManagerId)
-        {
-            if (!me.IsAdmin) throw new AppException("רק מנהל מערכת יכול להחליף אחראי נוהל.", 403);
-            if (!await db.Users.AnyAsync(u => u.Id == i.ManagerId && u.IsActive && u.Role != UserRole.Employee)) throw new AppException("אחראי הנוהל שנבחר אינו מתאים.");
-            p.ManagerId = i.ManagerId;
-        }
+        if (id != null && Rules.IsAnnual(p.Type) != Rules.IsAnnual(i.Type) && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id))
+            throw new AppException("התוכן כבר נשלח לעובדים, ולכן אי אפשר להחליף בין הדרכה לעובד חדש לבין תוכן שנתי.");
 
-        if (id != null && p.Type != i.Type && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id))
-            throw new AppException("הנוהל כבר נשלח לעובדים, ולכן אי אפשר לשנות את הסוג שלו.");
-
-        var annual = i.Type == ProcedureType.Annual;
-        if (id == null || p.Type != i.Type || p.AnnualMonth != i.AnnualMonth || p.AnnualDay != i.AnnualDay || (i.AutoSend && !p.AutoSend))
-            p.ScheduleSetOn = clock.Today;
         p.Type = i.Type;
-        p.AnnualMonth = annual ? i.AnnualMonth : null;
-        p.AnnualDay = annual ? i.AnnualDay : null;
-        p.AutoSend = annual && i.AutoSend;
-        p.SendToFutureEmployees = i.Type == ProcedureType.OneTime && i.SendToFutureEmployees;
-
         p.Name = i.Name.Trim();
         (p.EffectiveDate, p.ExpirationDate) = (i.EffectiveDate, i.ExpirationDate);
         (p.General, p.Purpose, p.Definitions) = (RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions));
@@ -102,8 +98,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
     {
         if (string.IsNullOrWhiteSpace(i.Name) || i.Name.Trim().Length > 100) throw new AppException("יש להזין שם נוהל, עד 100 תווים.");
         if (i.ExpirationDate < i.EffectiveDate) throw new AppException("תאריך התפוגה מוקדם מתחילת התוקף.");
-        if (i.Type == ProcedureType.Annual && (i.AnnualMonth is not (>= 1 and <= 12) || i.AnnualDay is not (>= 1 and <= 28)))
-            throw new AppException("לנוהל שנתי צריך לבחור יום וחודש לשליחה.");
+        if (!Enum.IsDefined(i.Type)) throw new AppException("יש לבחור סוג.");
 
         async Task Topic(int? id, int? parent, int? current, string what)
         {
@@ -136,9 +131,9 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
 
     // ---------- קבצים ----------
 
-    public async Task<FileDto> AddFileAsync(int id, FileKind kind, string fileName, Stream content, long size, CurrentUser me)
+    public async Task<FileDto> AddFileAsync(int id, FileKind kind, string fileName, Stream content, long size)
     {
-        var p = await LoadForEditAsync(id, me);
+        var p = await LoadAsync(id);
         fileName = Path.GetFileName(fileName);
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
         if (!(kind == FileKind.Video ? VideoTypes : AttachmentTypes).Contains(ext))
@@ -158,16 +153,16 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         return new(file.Id, file.Kind, file.FileName, file.Size);
     }
 
-    public async Task DeleteFileAsync(int id, int fileId, CurrentUser me)
+    public async Task DeleteFileAsync(int id, int fileId)
     {
-        var p = await LoadForEditAsync(id, me);
+        var p = await LoadAsync(id);
         var f = p.Files.FirstOrDefault(x => x.Id == fileId) ?? throw AppException.NotFound("הקובץ");
         p.Files.Remove(f);
         await db.SaveChangesAsync();
         await storage.DeleteAsync(f.StorageKey);
     }
 
-    /// <summary>עובד רואה רק קבצים של נהלים שנשלחו אליו.</summary>
+    /// <summary>עובד רואה קבצים של נהלים שבספרייה ושל הדרכות שנשלחו אליו.</summary>
     public async Task<(ProcedureFile File, Stream Content)> OpenFileAsync(int fileId, CurrentUser me)
     {
         var f = await db.ProcedureFiles.AsNoTracking().FirstOrDefaultAsync(x => x.Id == fileId) ?? throw AppException.NotFound("הקובץ");
@@ -179,18 +174,20 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
 
     public async Task RequireReadAsync(int procedureId, CurrentUser me)
     {
-        if (!me.CanManage && !await db.Assignments.AnyAsync(a => a.ProcedureId == procedureId && a.UserId == me.Id)) throw AppException.NotFound("הנוהל");
+        if (me.IsManager || await db.Assignments.AnyAsync(a => a.ProcedureId == procedureId && a.UserId == me.Id)) return;
+        var p = await db.Procedures.AsNoTracking().FirstOrDefaultAsync(x => x.Id == procedureId);
+        if (p == null || !Rules.InLibrary(p, clock.Today)) throw AppException.NotFound("הנוהל");
     }
 
     // ---------- מעקב ----------
 
     public async Task<List<TrackingRow>> TrackingAsync(int id)
     {
-        var rows = await db.Assignments.AsNoTracking().Include(a => a.User!.Classification).Where(a => a.ProcedureId == id).ToListAsync();
+        var rows = await db.Assignments.AsNoTracking().Include(a => a.User!.Classification).Include(a => a.Procedure).Where(a => a.ProcedureId == id).ToListAsync();
         var ids = rows.Select(r => r.Id).ToList();
         var failed = (await db.OutgoingMails.Where(m => m.AssignmentId != null && m.Failed && ids.Contains(m.AssignmentId.Value)).Select(m => m.AssignmentId!.Value).ToListAsync()).ToHashSet();
         return rows.OrderByDescending(a => a.Cycle).ThenBy(a => a.Status == AssignmentStatus.Passed).ThenBy(a => a.User!.FullName)
             .Select(a => new TrackingRow(a.Id, a.User!.FullName, a.User.Email, a.User.Classification!.Name, a.Cycle, a.SentAt, a.Status, a.CorrectAnswers,
-                a.TotalQuestions, a.Attempts, a.CompletedAt, a.ReminderCount, a.LastReminderAt, failed.Contains(a.Id))).ToList();
+                a.TotalQuestions, a.Attempts, a.CompletedAt, a.ReminderCount, a.LastReminderAt, failed.Contains(a.Id), Rules.RenewalDate(a.Procedure!.Type, a.CompletedAt))).ToList();
     }
 }

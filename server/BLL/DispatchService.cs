@@ -10,12 +10,7 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
 {
     private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Audience).Include(p => p.Questions).AsSplitQuery();
 
-    public static DateOnly? AnnualDate(Procedure p, int year) =>
-        p.Type == ProcedureType.Annual && p.AnnualMonth is int m && p.AnnualDay is int d ? new DateOnly(year, m, d) : null;
-
-    public static DateOnly? NextAnnualDate(Procedure p, DateOnly today) =>
-        AnnualDate(p, today.Year) is DateOnly d ? (d > today ? d : AnnualDate(p, today.Year + 1)) : null;
-
+    /// <summary>השליחה הראשונה של הנוהל, ידנית. מכאן והלאה RunScheduledAsync ממשיך לבד.</summary>
     public async Task<int> SendNowAsync(int procedureId)
     {
         var p = await Full.FirstOrDefaultAsync(x => x.Id == procedureId) ?? throw AppException.NotFound("הנוהל");
@@ -28,37 +23,34 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         return n;
     }
 
-    /// <summary>נוהל שנתי אוטומטי נשלח כשהגיע מועדו. אם השרת היה כבוי באותו יום, הוא יישלח בהפעלה הבאה.</summary>
+    /// <summary>לכל נוהל שכבר נשלח פעם: שולח לעובדים שטרם קיבלו אותו, ולמי שהגיע המועד האישי שלו לחידוש.</summary>
     public async Task<int> RunScheduledAsync()
     {
         var today = clock.Today;
-        var list = await Full.Where(p => p.Type == ProcedureType.Annual && p.AutoSend && p.EffectiveDate <= today && p.ExpirationDate >= today
-            && (p.LastAutoYear == null || p.LastAutoYear < today.Year)).ToListAsync();
+        var list = await Full.Where(p => p.LastSentAt != null && p.EffectiveDate <= today && p.ExpirationDate >= today).ToListAsync();
         var total = 0;
         foreach (var p in list)
         {
-            var due = AnnualDate(p, today.Year);
-            if (due == null || due > today || due < p.ScheduleSetOn) continue;
             if (Rules.Missing(p).Count > 0)
             {
-                log.LogWarning("נוהל {Id} הגיע למועד השליחה אך אינו מלא, ולכן לא נשלח", p.Id);
+                log.LogWarning("נוהל {Id} אינו מלא, ולכן לא נשלח", p.Id);
                 continue;
             }
-            total += await AssignAsync(p, await AudienceAsync(p));
-            p.LastAutoYear = today.Year;
+            var n = await AssignAsync(p, await AudienceAsync(p));
+            if (n == 0) continue;
+            total += n;
             p.LastSentAt = clock.Now;
             await db.SaveChangesAsync();
         }
         return total;
     }
 
-    /// <summary>עובד חדש מקבל בקליטה את השנתיים שמתאימים לו, את ההדרכות לעובד חדש, ואת החד פעמיים שסומנו לעובדים עתידיים.</summary>
+    /// <summary>עובד חדש מקבל בקליטה את ההדרכות לעובד חדש ואת כל התכנים השנתיים שמתאימים לסיווגו.</summary>
     public async Task<int> AssignNewEmployeeAsync(User u)
     {
         if (!u.IsActive || !u.IsNewEmployee) return 0;
         var today = clock.Today;
         var list = await Full.Where(p => p.EffectiveDate <= today && p.ExpirationDate >= today
-            && (p.Type != ProcedureType.OneTime || (p.SendToFutureEmployees && p.LastSentAt != null))
             && (!p.Audience.Any() || p.Audience.Any(c => c.Id == u.ClassificationId))).ToListAsync();
         var n = 0;
         foreach (var p in list.Where(p => Rules.Missing(p).Count == 0))
@@ -67,14 +59,28 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         return n;
     }
 
-    /// <summary>תזכורת שבועית לנהלים שנתיים, עד שהעובד עובר.</summary>
+    /// <summary>עובד שעבר את כל ההדרכות לעובד חדש שנשלחו אליו כבר אינו עובד חדש. בלי userId נבדקים כולם.</summary>
+    public async Task<int> FinishOnboardingAsync(int? userId = null)
+    {
+        var today = clock.Today;
+        var done = await db.Users.Where(u => u.IsActive && u.IsNewEmployee && (userId == null || u.Id == userId)
+            && db.Assignments.Any(a => a.UserId == u.Id && a.Procedure!.Type == ProcedureType.NewEmployee && a.Status == AssignmentStatus.Passed)
+            && !db.Assignments.Any(a => a.UserId == u.Id && a.Procedure!.Type == ProcedureType.NewEmployee && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)
+                && a.Procedure.EffectiveDate <= today && a.Procedure.ExpirationDate >= today)).ToListAsync();
+        done.ForEach(u => u.IsNewEmployee = false);
+        await db.SaveChangesAsync();
+        return done.Count;
+    }
+
+    /// <summary>תזכורת שבועית לתכנים השנתיים, רק אחרי שעבר חודש מהקבלה ועד שהעובד עובר.</summary>
     public async Task<int> RunRemindersAsync()
     {
         var today = clock.Today;
         var before = clock.Now.Date.AddDays(1 - Rules.ReminderDays);
-        var list = await OpenAssignments().Where(a => a.Procedure!.Type == ProcedureType.Annual
+        var receivedBefore = clock.Now.Date.AddMonths(-1).AddDays(1);
+        var list = await OpenAssignments().Where(a => a.Procedure!.Type != ProcedureType.NewEmployee
             && a.Procedure.EffectiveDate <= today && a.Procedure.ExpirationDate >= today
-            && (a.LastReminderAt ?? a.SentAt) < before).ToListAsync();
+            && a.SentAt < receivedBefore && (a.LastReminderAt == null || a.LastReminderAt < before)).ToListAsync();
         return await RemindAsync(list);
     }
 
@@ -103,25 +109,24 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
             && (p.Type != ProcedureType.NewEmployee || u.IsNewEmployee)).ToListAsync();
     }
 
+    /// <summary>פותח הדרכה למי שטרם קיבל, ולמי שהגיע מועד החידוש שלו. הדרכה שעדיין פתוחה נשארת כמו שהיא.</summary>
     private async Task<int> AssignAsync(Procedure p, List<User> users)
     {
-        var cycle = p.Type == ProcedureType.Annual ? clock.Today.Year : 0;
-        var existing = await db.Assignments.Where(a => a.ProcedureId == p.Id).ToListAsync();
-        var have = existing.Where(a => a.Cycle == cycle).Select(a => a.UserId).ToHashSet();
-        var created = new List<(Assignment A, User U)>();
-        foreach (var u in users.Where(u => !have.Contains(u.Id)))
+        var last = (await db.Assignments.Where(a => a.ProcedureId == p.Id).Select(a => new { a.UserId, a.Cycle, a.Status, a.CompletedAt }).ToListAsync())
+            .GroupBy(a => a.UserId).ToDictionary(g => g.Key, g => g.MaxBy(a => a.Cycle)!);
+        var created = new List<(Assignment A, User U, DateTime? Previous)>();
+        foreach (var u in users)
         {
-            // מחזור חדש מחליף את הקודם, כדי שלא יישארו לעובד שתי הדרכות פתוחות על אותו נוהל
-            foreach (var old in existing.Where(a => a.UserId == u.Id && a.Cycle < cycle && (a.Status is AssignmentStatus.Open or AssignmentStatus.Failed)))
-                old.Status = AssignmentStatus.Superseded;
-            created.Add((new Assignment { ProcedureId = p.Id, UserId = u.Id, Cycle = cycle, SentAt = clock.Now }, u));
+            var prev = last.GetValueOrDefault(u.Id);
+            if (prev != null && (prev.Status != AssignmentStatus.Passed || !(Rules.RenewalDate(p.Type, prev.CompletedAt) <= clock.Today))) continue;
+            created.Add((new Assignment { ProcedureId = p.Id, UserId = u.Id, Cycle = (prev?.Cycle ?? 0) + 1, SentAt = clock.Now }, u, prev?.CompletedAt));
         }
         if (created.Count == 0) return 0;
         // טרנזקציה: או שגם ההדרכה וגם המייל נרשמים, או ששניהם לא
         await using var tx = db.Database.CurrentTransaction == null ? await db.Database.BeginTransactionAsync() : null;
         db.Assignments.AddRange(created.Select(c => c.A));
         await db.SaveChangesAsync();
-        foreach (var (a, u) in created) mail.Training(a, u, p);
+        foreach (var (a, u, previous) in created) mail.Training(a, u, p, previous);
         await db.SaveChangesAsync();
         if (tx != null) await tx.CommitAsync();
         return created.Count;

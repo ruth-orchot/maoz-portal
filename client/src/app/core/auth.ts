@@ -2,24 +2,24 @@ import { HttpErrorResponse, HttpInterceptorFn } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { CanActivateFn, Router } from '@angular/router';
 import { catchError, map, of, tap, throwError } from 'rxjs';
-import { Api, Me, Role } from './api';
+import { Api, Me } from './api';
 import { Toast } from './ui';
 
 @Injectable({ providedIn: 'root' })
 export class Auth {
   private api = inject(Api);
   me: Me | null = null;
-  get canManage() { return !!this.me && this.me.role !== 'Employee'; }
+  get canManage() { return !!this.me?.isManager; }
   get home() { return this.canManage ? '/procedures' : '/my'; }
   load() { return this.me ? of(this.me) : this.api.get<Me>('auth/me').pipe(tap(m => this.me = m)); }
   logout() { return this.api.post('auth/logout').pipe(tap(() => this.me = null)); }
 }
 
-/** בלי תפקידים: כל מי שנכנס. */
-export const allow = (...roles: Role[]): CanActivateFn => (_, state) => {
+/** כל מי שנכנס, או מנהלים בלבד. */
+export const allow = (managersOnly = false): CanActivateFn => (_, state) => {
   const auth = inject(Auth), router = inject(Router);
   return auth.load().pipe(
-    map(m => !roles.length || roles.includes(m.role) ? true : router.parseUrl('/my')),
+    map(m => !managersOnly || m.isManager ? true : router.parseUrl('/my')),
     catchError(() => of(router.createUrlTree(['/login'], { queryParams: { returnUrl: state.url } }))));
 };
 

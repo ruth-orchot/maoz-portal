@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, CanDeactivateFn, Router } from '@angular/router';
 import { EditorModule } from 'primeng/editor';
 import { forkJoin, of, switchMap } from 'rxjs';
-import { Api, Classification, Definition, FileInfo, Named, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, STATUS_NAMES, Topic, Tracking, TYPE_NAMES } from '../core/api';
+import { Api, Classification, Definition, FileInfo, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, STATUS_NAMES, Topic, Tracking, TYPE_NAMES } from '../core/api';
 import { Auth } from '../core/auth';
 import { Toast, UI } from '../core/ui';
 
@@ -18,13 +18,11 @@ export const unsavedGuard: CanDeactivateFn<ProcedureComponent> = c => !c.dirty |
 export class ProcedureComponent {
   private api = inject(Api); private router = inject(Router); private toast = inject(Toast); auth = inject(Auth);
   id = 0; p?: Procedure; d?: ProcedureInput; private saved = '';
-  topics: Topic[] = []; classes: Classification[] = []; managers: Named[] = []; definitions: Definition[] = [];
+  topics: Topic[] = []; classes: Classification[] = []; definitions: Definition[] = [];
   tab: Tab = 'content'; busy = false; uploading = -1; dictionary = false; dictionaryQuery = '';
-  tracking?: Tracking[]; cycle = 0; confirmSend = false;
-  statuses = STATUS_NAMES; types = TYPE_NAMES; monthDays = Array.from({ length: 28 }, (_, i) => i + 1);
-  months = Array.from({ length: 12 }, (_, i) => ({ n: i + 1, quarter: Math.ceil((i + 1) / 3) }));
+  tracking?: Tracking[]; previous = false; confirmSend = false;
+  statuses = STATUS_NAMES; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
   tabs: [Tab, string][] = [['content', 'תוכן הנוהל'], ['media', 'סרטון ונספחים'], ['quiz', 'שאלון'], ['send', 'קהל ושליחה'], ['track', 'מעקב ביצוע']];
-  typeOptions: [ProcedureType, string][] = [['Annual', 'שנתי, חוזר כל שנה'], ['NewEmployee', 'לעובדים חדשים, עם קליטתם'], ['OneTime', 'חד פעמי']];
   fields: [RichField, string][] = [['general', 'כללי'], ['purpose', 'מטרות הנוהל'], ['definitions', 'הגדרות'], ['responsibility', 'אחריות וסמכות (שם ותפקיד בארגון)'], ['appliesTo', 'הנוהל חל על'], ['process', 'תהליך העבודה']];
 
   constructor() {
@@ -34,13 +32,13 @@ export class ProcedureComponent {
       this.id = Number(m.get('id')) || 0;
       return forkJoin({
         topics: this.api.get<Topic[]>('lookups/topics'), classes: this.api.get<Classification[]>('lookups/classifications'),
-        managers: this.api.get<Named[]>('lookups/managers'), definitions: this.api.get<Definition[]>('lookups/definitions'),
+        definitions: this.api.get<Definition[]>('lookups/definitions'),
         p: this.id ? this.api.get<Procedure>('procedures/' + this.id) : of(undefined)
       });
     })).subscribe(r => {
-      [this.topics, this.classes, this.managers, this.definitions] = [r.topics, r.classes, r.managers, r.definitions];
+      [this.topics, this.classes, this.definitions] = [r.topics, r.classes, r.definitions];
       if (r.p) this.set(r.p); else this.blank();
-      if (tab && r.p?.canEdit) this.open(tab);
+      if (tab && r.p) this.open(tab);
     });
   }
 
@@ -48,10 +46,9 @@ export class ProcedureComponent {
     const now = new Date();
     this.p = undefined;
     this.d = {
-      name: '', topic1Id: 0, topic2Id: null, topic3Id: null, managerId: this.auth.me!.id,
+      name: '', topic1Id: 0, topic2Id: null, topic3Id: null,
       effectiveDate: iso(now), expirationDate: iso(new Date(now.getFullYear() + 2, now.getMonth(), now.getDate())),
-      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Annual', annualMonth: 1, annualDay: 1,
-      autoSend: true, sendToFutureEmployees: false, audienceIds: [], questions: []
+      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audienceIds: [], questions: []
     };
     this.saved = this.snapshot();
   }
@@ -59,9 +56,7 @@ export class ProcedureComponent {
   /** העורך מחזיר null לשדה ריק, ולכן מנרמלים לפני השוואה ושמירה. */
   private clean(): ProcedureInput { const d = { ...this.d! }; for (const [f] of this.fields) d[f] = d[f] ?? ''; return d; }
   private snapshot() { return JSON.stringify(this.clean()); }
-  get dirty() { return !!this.d && this.canEdit && this.saved !== this.snapshot(); }
-  get canEdit() { return !this.p || this.p.canEdit; }
-  get visibleTabs() { return this.canEdit ? this.tabs : this.tabs.slice(0, 1); }
+  get dirty() { return !!this.d && this.saved !== this.snapshot(); }
   @HostListener('window:beforeunload', ['$event']) leave(e: BeforeUnloadEvent) { if (this.dirty) e.preventDefault(); }
 
   open(t: Tab) { this.tab = t; if (t === 'track' && this.id) this.loadTracking(); }
@@ -127,7 +122,6 @@ export class ProcedureComponent {
 
   // ---------- שליחה ומעקב ----------
   toggleAudience(id: number, on: boolean) { this.d!.audienceIds = on ? [...this.d!.audienceIds, id] : this.d!.audienceIds.filter(x => x !== id); }
-  setType(t: ProcedureType) { this.d!.type = t; if (t === 'Annual') { this.d!.annualMonth ??= 1; this.d!.annualDay ??= 1; } }
   get audienceText() { return this.classes.filter(c => this.d!.audienceIds.includes(c.id)).map(c => c.name).join(', ') || 'כל העובדים'; }
   send() {
     this.confirmSend = false; this.busy = true;
@@ -135,10 +129,15 @@ export class ProcedureComponent {
       next: n => { this.toast.show(n ? `הנוהל נשלח ל־${n} עובדים` : 'כל העובדים המתאימים כבר קיבלו את הנוהל'); this.refresh(); this.open('track'); }, error: () => this.busy = false
     });
   }
-  loadTracking() { this.api.get<Tracking[]>(`procedures/${this.id}/tracking`).subscribe(t => { this.tracking = t; this.cycle = Math.max(0, ...t.map(x => x.cycle)); }); }
-  get cycles() { return [...new Set(this.tracking?.map(t => t.cycle))].sort((a, b) => b - a); }
-  get shown() { return this.tracking?.filter(t => t.cycle === this.cycle) ?? []; }
-  get passed() { return this.shown.filter(t => t.status === 'Passed').length; }
+  loadTracking() { this.api.get<Tracking[]>(`procedures/${this.id}/tracking`).subscribe(t => this.tracking = t); }
+  /** הסבב האחרון של כל עובד. */
+  get latest() {
+    const last = new Map<string, number>();
+    for (const t of this.tracking ?? []) last.set(t.email, Math.max(t.cycle, last.get(t.email) ?? 0));
+    return (this.tracking ?? []).filter(t => t.cycle === last.get(t.email));
+  }
+  get shown() { return this.previous ? this.tracking ?? [] : this.latest; }
+  get passed() { return this.latest.filter(t => t.status === 'Passed').length; }
   get openCount() { return this.tracking?.filter(t => t.status === 'Open' || t.status === 'Failed').length ?? 0; }
   remind() {
     this.busy = true;

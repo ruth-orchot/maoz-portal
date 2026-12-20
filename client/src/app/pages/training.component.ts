@@ -2,7 +2,7 @@ import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute } from '@angular/router';
 import { switchMap } from 'rxjs';
-import { Api, FileInfo, PASS_PERCENT, QuizQuestion, QuizResult, Training } from '../core/api';
+import { Api, FileInfo, PASS_PERCENT, QuizQuestion, QuizResult, textSections, Training } from '../core/api';
 import { UI } from '../core/ui';
 
 @Component({ standalone: true, imports: [UI, FormsModule], templateUrl: './training.component.html' })
@@ -22,8 +22,7 @@ export class TrainingComponent {
       this.t = t; this.step = 0; this.read = false; this.result = undefined; this.furthest = 0;
       this.video = t.files.find(f => f.kind === 'Video');
       this.attachments = t.files.filter(f => f.kind === 'Attachment');
-      this.sections = [['כללי', t.general], ['מטרות הנוהל', t.purpose], ['הגדרות', t.definitions], ['אחריות וסמכות', t.responsibility], ['הנוהל חל על', t.appliesTo], ['תהליך העבודה', t.process]]
-        .map(([title, html]) => ({ title, html }));
+      this.sections = textSections(t);
       scrollTo(0, 0);
     });
   }

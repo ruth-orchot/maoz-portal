@@ -64,7 +64,7 @@ public static class DocumentService
             {
                 col.Spacing(6);
                 col.Item().Text(p.Name).FontSize(20).Bold().FontColor(Purple);
-                col.Item().PaddingBottom(8).Text($"נוהל מספר {number}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}");
+                col.Item().PaddingBottom(8).Text($"נוהל מספר {number}  |  אחראי נוהל: {p.Manager?.FullName}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}");
                 foreach (var s in Sections(p))
                 {
                     col.Item().PaddingTop(10).Text($"{s.Number}. {s.Title}").FontSize(15).Bold().FontColor(Purple);
@@ -133,7 +133,7 @@ public static class DocumentService
             var body = new Body();
             main.Document = new DocumentFormat.OpenXml.Wordprocessing.Document(body);
             body.Append(Para(WRun(p.Name, 20, true, Purple)));
-            body.Append(Para(WRun($"נוהל מספר {number}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}", 12)));
+            body.Append(Para(WRun($"נוהל מספר {number}  |  אחראי נוהל: {p.Manager?.FullName}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}", 12)));
             foreach (var s in Sections(p))
             {
                 body.Append(Para(WRun($"{s.Number}. {s.Title}", 15, true, Purple)));

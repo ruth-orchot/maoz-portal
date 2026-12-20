@@ -1,13 +1,13 @@
 import { HttpEventType } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Api, Classification, ImportResult, ImportRow, Role, ROLE_NAMES, STATUS_NAMES, User, UserHistory, UserInput } from '../core/api';
+import { Api, Classification, ImportResult, ImportRow, STATUS_NAMES, User, UserHistory, UserInput } from '../core/api';
 import { Toast, UI } from '../core/ui';
 
 @Component({ standalone: true, imports: [UI, FormsModule], templateUrl: './users.component.html' })
 export class UsersComponent {
   private api = inject(Api); private toast = inject(Toast);
-  users?: User[]; classes: Classification[] = []; roles = ROLE_NAMES; roleKeys = Object.keys(ROLE_NAMES) as Role[]; statuses = STATUS_NAMES;
+  users?: User[]; classes: Classification[] = []; statuses = STATUS_NAMES;
   q = ''; cls = 0; state = ''; page = 0; readonly size = 50; busy = false;
   form?: UserInput; editing?: User; history?: { user: User; rows: UserHistory[] };
   importing = false; preview?: ImportRow[]; invite = true; manageClasses = false; newClass = '';
@@ -25,8 +25,8 @@ export class UsersComponent {
 
   open(u?: User) {
     this.editing = u;
-    this.form = u ? { fullName: u.fullName, email: u.email, classificationId: u.classificationId, isNewEmployee: u.isNewEmployee, role: u.role, isActive: u.isActive, sendInvitation: false }
-      : { fullName: '', email: '', classificationId: this.classes.find(c => c.isActive)?.id ?? 0, isNewEmployee: true, role: 'Employee', isActive: true, sendInvitation: true };
+    this.form = u ? { fullName: u.fullName, email: u.email, classificationId: u.classificationId, isNewEmployee: u.isNewEmployee, isManager: u.isManager, isActive: u.isActive, sendInvitation: false }
+      : { fullName: '', email: '', classificationId: this.classes.find(c => c.isActive)?.id ?? 0, isNewEmployee: true, isManager: false, isActive: true, sendInvitation: true };
   }
   save() {
     this.busy = true;

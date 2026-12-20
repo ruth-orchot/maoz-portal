@@ -11,9 +11,10 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
     private const int MaxRows = 5000;
 
     public Task<List<UserDto>> ListAsync() => db.Users.OrderBy(u => u.FullName).Select(u => new UserDto(u.Id, u.FullName, u.Email, u.ClassificationId,
-        u.Classification!.Name, u.IsNewEmployee, u.Role, u.IsActive, u.PasswordHash != null,
-        db.Assignments.Count(a => a.UserId == u.Id && a.Status == AssignmentStatus.Passed),
-        db.Assignments.Count(a => a.UserId == u.Id && a.Status != AssignmentStatus.Superseded))).ToListAsync();
+        u.Classification!.Name, u.IsNewEmployee, u.IsManager, u.IsActive, u.PasswordHash != null,
+        // רק הסבב האחרון של כל נוהל
+        db.Assignments.Count(a => a.UserId == u.Id && a.Status == AssignmentStatus.Passed && !db.Assignments.Any(b => b.UserId == u.Id && b.ProcedureId == a.ProcedureId && b.Cycle > a.Cycle)),
+        db.Assignments.Count(a => a.UserId == u.Id && !db.Assignments.Any(b => b.UserId == u.Id && b.ProcedureId == a.ProcedureId && b.Cycle > a.Cycle)))).ToListAsync();
 
     public Task<List<UserHistoryRow>> HistoryAsync(int id) => db.Assignments.Where(a => a.UserId == id).OrderByDescending(a => a.SentAt)
         .Select(a => new UserHistoryRow(a.Procedure!.Name, a.Cycle, a.SentAt, a.Status, a.CorrectAnswers, a.TotalQuestions, a.CompletedAt)).ToListAsync();
@@ -26,14 +27,14 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
         if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id)) throw new AppException("כבר קיים עובד עם המייל הזה.");
         var u = id == null ? new User { CreatedAt = clock.Now } : await db.Users.FindAsync(id.Value) ?? throw AppException.NotFound("העובד");
         if (!await db.Classifications.AnyAsync(c => c.Id == i.ClassificationId && (c.IsActive || c.Id == u.ClassificationId))) throw new AppException("הסיווג שנבחר אינו קיים או אינו פעיל.");
-        if (id == me.Id && (i.Role != UserRole.Admin || !i.IsActive)) throw new AppException("אי אפשר להסיר מעצמך את הרשאת הניהול או להשבית את עצמך.");
+        if (id == me.Id && (!i.IsManager || !i.IsActive)) throw new AppException("אי אפשר להסיר מעצמך את הרשאת הניהול או להשבית את עצמך.");
 
-        var becameNew = i.IsNewEmployee && i.IsActive && (id == null || !u.IsNewEmployee);
-        (u.FullName, u.Email, u.ClassificationId, u.IsNewEmployee, u.Role, u.IsActive) = (i.FullName.Trim(), email, i.ClassificationId, i.IsNewEmployee, i.Role, i.IsActive);
+        var assignNow = i.IsNewEmployee && i.IsActive && (id == null || !u.IsNewEmployee || !u.IsActive || u.ClassificationId != i.ClassificationId);
+        (u.FullName, u.Email, u.ClassificationId, u.IsNewEmployee, u.IsManager, u.IsActive) = (i.FullName.Trim(), email, i.ClassificationId, i.IsNewEmployee, i.IsManager, i.IsActive);
         if (id == null) db.Users.Add(u);
         if (i.SendInvitation && u.IsActive) auth.Invite(u);
         await db.SaveChangesAsync();
-        return new(u.Id, becameNew ? await dispatch.AssignNewEmployeeAsync(u) : 0);
+        return new(u.Id, assignNow ? await dispatch.AssignNewEmployeeAsync(u) : 0);
     }
 
     public async Task InviteAsync(int id)

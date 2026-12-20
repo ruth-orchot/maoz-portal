@@ -1,29 +1,29 @@
 <ng-container *ngIf="d">
 <app-hero [title]="d.name || 'נוהל חדש'" [sub]="p ? 'נוהל ' + p.number + ' · ' + types[d.type] + ' · ' + audienceText : 'אחרי השמירה הראשונה אפשר להעלות קבצים ולשלוח.'">
-  <button class="b" *ngIf="canEdit" [disabled]="busy || (!dirty && !!id)" (click)="save()">{{dirty || !id ? 'שמירה' : 'נשמר'}}</button>
+  <button class="b" [disabled]="busy || (!dirty && !!id)" (click)="save()">{{dirty || !id ? 'שמירה' : 'נשמר'}}</button>
   <ng-container *ngIf="id"><a class="b gh" [href]="'/api/procedures/' + id + '/pdf'">PDF</a><a class="b gh" [href]="'/api/procedures/' + id + '/word'">Word</a></ng-container>
   <a class="b gh" routerLink="/procedures">חזרה לרשימה</a>
 </app-hero>
 <main class="w">
-  <div class="tabs" role="tablist"><button *ngFor="let t of visibleTabs" role="tab" [attr.aria-selected]="tab === t[0]" (click)="open(t[0])">{{t[1]}}</button></div>
-  <p class="warn" *ngIf="!canEdit">צפייה בלבד. רק אחראי הנוהל ({{p?.manager}}) או מנהל מערכת יכולים לערוך.</p>
+  <div class="tabs" role="tablist"><button *ngFor="let t of tabs" role="tab" [attr.aria-selected]="tab === t[0]" (click)="open(t[0])">{{t[1]}}</button></div>
 
-  <section *ngIf="tab === 'content'"><fieldset [disabled]="!canEdit" style="border:0;padding:0;margin:0;min-width:0">
+  <section *ngIf="tab === 'content'">
     <div class="g"><label class="f">שם הנוהל<input id="name" maxlength="100" [(ngModel)]="d.name"></label>
       <label class="f">מספר נוהל<input id="number" disabled [value]="p?.number ?? 'ייקבע בשמירה'"></label>
-      <label class="f">אחראי נוהל<select id="manager" [(ngModel)]="d.managerId" [disabled]="auth.me?.role !== 'Admin'"><option *ngFor="let m of managers" [ngValue]="m.id">{{m.name}}</option></select></label></div>
+      <label class="f">אחראי נוהל<input id="manager" disabled [value]="p?.manager ?? auth.me?.fullName"></label></div>
+    <h2>סוג</h2><div class="row"><label class="ck" *ngFor="let t of typeKeys"><input type="radio" name="ty" [checked]="d.type === t" (change)="d.type = t">{{types[t]}}</label></div>
+    <p>{{d.type === 'NewEmployee' ? 'נשלחת רק למי שמסומן כעובד חדש, ואינה חוזרת כל שנה.' : 'כל עובד עובר אחת לשנה.'}} {{d.type === 'Policy' || d.type === 'Protocol' ? 'כשהטקסט מלא ובתוקף, הוא מופיע גם בספריית הנהלים של כל העובדים.' : ''}}</p>
     <div class="g"><label class="f">מחלקה<select id="t1" [(ngModel)]="d.topic1Id" (ngModelChange)="topicChanged(1)"><option [ngValue]="0" disabled>בחירת מחלקה</option><option *ngFor="let t of options(1, null, d.topic1Id)" [ngValue]="t.id">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</option></select></label>
       <label class="f">תוכן<select id="t2" [(ngModel)]="d.topic2Id" (ngModelChange)="topicChanged(2)"><option [ngValue]="null">ללא</option><option *ngFor="let t of options(2, d.topic1Id, d.topic2Id)" [ngValue]="t.id">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</option></select></label>
       <label class="f">תת תוכן<select id="t3" [(ngModel)]="d.topic3Id" [disabled]="!d.topic2Id"><option [ngValue]="null">ללא</option><ng-container *ngIf="d.topic2Id"><option *ngFor="let t of options(3, d.topic2Id, d.topic3Id)" [ngValue]="t.id">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</option></ng-container></select></label></div>
     <div class="g"><label class="f">תחילת תוקף<input id="from" type="date" [(ngModel)]="d.effectiveDate"></label><label class="f">תאריך תפוגה<input id="to" type="date" [min]="d.effectiveDate" [(ngModel)]="d.expirationDate"></label></div>
-    <div class="g two"><div *ngFor="let f of fields"><div class="row" style="min-height:44px"><b style="font-weight:500">{{f[1]}}</b><button *ngIf="f[0] === 'definitions' && canEdit" class="l" type="button" (click)="dictionary = true">הוספה ממילון ההגדרות</button></div>
-      <p-editor *ngIf="canEdit" [(ngModel)]="d[f[0]]">
+    <div class="g two"><div *ngFor="let f of fields"><div class="row" style="min-height:44px"><b style="font-weight:500">{{f[1]}}</b><button *ngIf="f[0] === 'definitions'" class="l" type="button" (click)="dictionary = true">הוספה ממילון ההגדרות</button></div>
+      <p-editor [(ngModel)]="d[f[0]]">
         <ng-template pTemplate="header"><span class="ql-formats"><select class="ql-header"><option value="1"></option><option value="2"></option><option selected></option></select></span>
           <span class="ql-formats"><button type="button" class="ql-bold" aria-label="מודגש"></button><button type="button" class="ql-italic" aria-label="נטוי"></button><button type="button" class="ql-underline" aria-label="קו תחתון"></button><select class="ql-color" aria-label="צבע"></select></span>
           <span class="ql-formats"><button type="button" class="ql-list" value="ordered" aria-label="רשימה ממוספרת"></button><button type="button" class="ql-list" value="bullet" aria-label="רשימה"></button><button type="button" class="ql-indent" value="+1" aria-label="הזחה"></button><button type="button" class="ql-indent" value="-1" aria-label="ביטול הזחה"></button></span>
-          <span class="ql-formats"><button type="button" class="ql-link" aria-label="קישור"></button><button type="button" class="ql-image" aria-label="תמונה"></button><button type="button" class="ql-clean" aria-label="ניקוי עיצוב"></button></span></ng-template></p-editor>
-      <div *ngIf="!canEdit" class="rich" [innerHTML]="d[f[0]]"></div></div></div>
-  </fieldset></section>
+          <span class="ql-formats"><button type="button" class="ql-link" aria-label="קישור"></button><button type="button" class="ql-image" aria-label="תמונה"></button><button type="button" class="ql-clean" aria-label="ניקוי עיצוב"></button></span></ng-template></p-editor></div></div>
+  </section>
 
   <p class="warn" *ngIf="!id && (tab === 'media' || tab === 'send' || tab === 'track')">{{tab === 'track' ? 'המעקב יופיע אחרי שהנוהל יישמר ויישלח.' : 'כדי להעלות קבצים או לשלוח, צריך קודם לשמור את הנוהל.'}}</p>
 
@@ -46,14 +46,10 @@
   </section>
 
   <section *ngIf="tab === 'send'">
-    <h2>סוג הנוהל</h2><div class="row" style="margin-bottom:20px"><label class="ck" *ngFor="let t of typeOptions"><input type="radio" name="ty" [checked]="d.type === t[0]" (change)="setType(t[0])">{{t[1]}}</label></div>
     <h2>מי מקבל</h2><div class="row" style="margin-bottom:20px"><label class="ck"><input type="checkbox" #all [checked]="!d.audienceIds.length" (change)="d.audienceIds = []; all.checked = true">כל העובדים</label>
       <ng-container *ngFor="let c of classes"><label class="ck" *ngIf="c.isActive || d.audienceIds.includes(c.id)"><input type="checkbox" #cb [checked]="d.audienceIds.includes(c.id)" (change)="toggleAudience(c.id, cb.checked)">{{c.name}}</label></ng-container></div>
-    <ng-container *ngIf="d.type === 'Annual'"><h2>מועד השליחה השנתי</h2>
-      <div class="g" style="max-width:520px"><label class="f">יום<select id="day" [(ngModel)]="d.annualDay"><option *ngFor="let n of monthDays" [ngValue]="n">{{n}}</option></select></label><label class="f">חודש<select id="month" [(ngModel)]="d.annualMonth"><option *ngFor="let m of months" [ngValue]="m.n">{{m.n}} (רבעון {{m.quarter}})</option></select></label></div>
-      <label class="ck"><input type="checkbox" id="auto" [(ngModel)]="d.autoSend">לשלוח אוטומטית כל שנה בתאריך הזה</label>
-      <p>{{d.autoSend ? 'מי שלא עבר מקבל תזכורת אחת לשבוע.' : 'הנוהל לא יישלח לבד: צריך להיכנס לכאן וללחוץ על "שליחה עכשיו". תזכורת נשלחת אחת לשבוע למי שלא עבר.'}} <ng-container *ngIf="p?.nextSend && !dirty">המועד הבא: {{p?.nextSend | date:'dd/MM/yyyy'}}.</ng-container></p></ng-container>
-    <label class="ck" *ngIf="d.type === 'OneTime'"><input type="checkbox" id="future" [(ngModel)]="d.sendToFutureEmployees">לשלוח גם לכל עובד חדש שייקלט בעתיד</label>
+    <ng-container *ngIf="d.type !== 'NewEmployee'"><h2>מועד השליחה</h2>
+      <p>אחרי השליחה הראשונה המערכת ממשיכה לבד: מי שטרם קיבל יקבל, ולכל עובד ההדרכה תיפתח שוב חודש לפני שעוברת שנה מאז שהשלים אותה. מי שלא השלים תוך חודש מקבל תזכורת אחת לשבוע.</p></ng-container>
     <p *ngIf="d.type === 'NewEmployee'">הנוהל נשלח אוטומטית ברגע שעובד נקלט ומסומן כעובד חדש. "שליחה עכשיו" שולחת למי שכבר מסומן כחדש וטרם קיבל.</p>
     <ng-container *ngIf="id"><p class="warn" *ngIf="p?.missing?.length">לפני השליחה צריך להשלים: {{p?.missing?.join(', ')}}.</p>
       <button class="b" [disabled]="busy || dirty || !!p?.missing?.length" (click)="confirmSend = true">שליחה עכשיו</button><small *ngIf="dirty">יש לשמור את השינויים לפני השליחה.</small></ng-container>
@@ -61,16 +57,16 @@
 
   <section *ngIf="tab === 'track' && id && tracking"><p *ngIf="!tracking.length">הנוהל עדיין לא נשלח. אפשר לשלוח אותו מהלשונית "קהל ושליחה".</p>
     <ng-container *ngIf="shown.length">
-      <div class="sum"><strong>{{passed / shown.length | percent}}</strong><div><p style="margin:0 0 8px">{{passed}} מתוך {{shown.length}} עובדים עברו.</p><div class="pr"><i [style.width.%]="passed / shown.length * 100"></i></div></div></div>
-      <div class="row bar"><label class="row" *ngIf="cycles.length > 1">שנה <select id="cycle" [(ngModel)]="cycle"><option *ngFor="let c of cycles" [ngValue]="c">{{c}}</option></select></label>
+      <div class="sum"><strong>{{passed / latest.length | percent}}</strong><div><p style="margin:0 0 8px">{{passed}} מתוך {{latest.length}} עובדים עברו.</p><div class="pr"><i [style.width.%]="passed / latest.length * 100"></i></div></div></div>
+      <div class="row bar"><label class="ck" *ngIf="tracking.length > latest.length"><input type="checkbox" id="previous" [(ngModel)]="previous">להציג גם סבבים קודמים</label>
         <button class="b" [disabled]="busy || !openCount" (click)="remind()">שליחת תזכורת עכשיו</button><a class="b o" [href]="'/api/procedures/' + id + '/tracking/xlsx'">ייצוא לאקסל</a></div>
-      <div class="x"><table class="stack"><thead><tr><th>עובד</th><th>סיווג</th><th>נשלח</th><th>מצב</th><th>תשובות נכונות</th><th>ניסיונות</th><th>הושלם</th><th>תזכורות</th></tr></thead><tbody>
+      <div class="x"><table class="stack"><thead><tr><th>עובד</th><th>סיווג</th><th>נשלח</th><th>מצב</th><th>תשובות נכונות</th><th>ניסיונות</th><th>הושלם</th><th>ייפתח לחידוש</th><th>תזכורות</th></tr></thead><tbody>
         <tr *ngFor="let t of shown"><td data-l="עובד"><div>{{t.fullName}}<small dir="ltr" style="text-align:right">{{t.email}}</small></div></td><td data-l="סיווג">{{t.classification}}</td><td data-l="נשלח"><div>{{t.sentAt | date:'dd/MM/yyyy'}}<small class="err" style="margin:0" *ngIf="t.mailFailed">המייל לא נמסר</small></div></td>
-          <td data-l="מצב"><span class="tag" [class.ok]="t.status === 'Passed'" [class.bad]="t.status === 'Failed'">{{statuses[t.status]}}</span></td><td data-l="תשובות נכונות">{{t.correctAnswers == null ? 'אין עדיין' : t.correctAnswers + ' מתוך ' + t.totalQuestions}}</td><td data-l="ניסיונות">{{t.attempts}}</td><td data-l="הושלם">{{t.completedAt ? (t.completedAt | date:'dd/MM/yyyy') : 'לא'}}</td><td data-l="תזכורות">{{t.reminderCount}}</td></tr></tbody></table></div>
+          <td data-l="מצב"><span class="tag" [class.ok]="t.status === 'Passed'" [class.bad]="t.status === 'Failed'">{{statuses[t.status]}}</span></td><td data-l="תשובות נכונות">{{t.correctAnswers == null ? 'אין עדיין' : t.correctAnswers + ' מתוך ' + t.totalQuestions}}</td><td data-l="ניסיונות">{{t.attempts}}</td><td data-l="הושלם">{{t.completedAt ? (t.completedAt | date:'dd/MM/yyyy') : 'לא'}}</td><td data-l="לחידוש">{{t.renewalDate ? (t.renewalDate | date:'dd/MM/yyyy') : ''}}</td><td data-l="תזכורות">{{t.reminderCount}}</td></tr></tbody></table></div>
     </ng-container></section>
 </main>
 
 <app-dialog title="מילון הגדרות" [open]="dictionary" (closed)="dictionary = false"><input id="dq" aria-label="חיפוש הגדרה" placeholder="חיפוש הגדרה" [(ngModel)]="dictionaryQuery"><p *ngIf="!foundDefinitions.length">לא נמצאו הגדרות.</p>
   <div class="les" *ngFor="let x of foundDefinitions"><div><b>{{x.term}}</b>{{x.text}}</div><button class="b o" (click)="addDefinition(x)">הוספה</button></div><div class="end"><button class="b o" (click)="dictionary = false">סגירה</button></div></app-dialog>
-<app-dialog title="שליחת הנוהל" [open]="confirmSend" (closed)="confirmSend = false"><p>הנוהל "{{d.name}}" יישלח במייל עכשיו אל: {{audienceText}}{{d.type === 'NewEmployee' ? ' (רק עובדים חדשים)' : ''}}. מי שכבר קיבל אותו{{d.type === 'Annual' ? ' השנה' : ''}} לא יקבל שוב.</p><div class="end"><button class="b o" (click)="confirmSend = false">ביטול</button><button class="b" (click)="send()">שליחה</button></div></app-dialog>
+<app-dialog title="שליחת הנוהל" [open]="confirmSend" (closed)="confirmSend = false"><p>הנוהל "{{d.name}}" יישלח במייל עכשיו אל: {{audienceText}}{{d.type === 'NewEmployee' ? ' (רק עובדים חדשים)' : ''}}. מי שכבר קיבל אותו לא יקבל שוב{{d.type === 'NewEmployee' ? '' : ' לפני מועד החידוש שלו'}}.</p><div class="end"><button class="b o" (click)="confirmSend = false">ביטול</button><button class="b" (click)="send()">שליחה</button></div></app-dialog>
 </ng-container>

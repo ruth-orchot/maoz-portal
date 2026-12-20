@@ -17,7 +17,7 @@ namespace DAL.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "8.0.8")
+                .HasAnnotation("ProductVersion", "8.0.34")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -204,18 +204,9 @@ namespace DAL.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int?>("AnnualDay")
-                        .HasColumnType("int");
-
-                    b.Property<int?>("AnnualMonth")
-                        .HasColumnType("int");
-
                     b.Property<string>("AppliesTo")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<bool>("AutoSend")
-                        .HasColumnType("bit");
 
                     b.Property<string>("Definitions")
                         .IsRequired()
@@ -230,9 +221,6 @@ namespace DAL.Migrations
                     b.Property<string>("General")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<int?>("LastAutoYear")
-                        .HasColumnType("int");
 
                     b.Property<DateTime?>("LastSentAt")
                         .HasColumnType("datetime2");
@@ -256,12 +244,6 @@ namespace DAL.Migrations
                     b.Property<string>("Responsibility")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<DateOnly>("ScheduleSetOn")
-                        .HasColumnType("date");
-
-                    b.Property<bool>("SendToFutureEmployees")
-                        .HasColumnType("bit");
 
                     b.Property<int>("SerialNumber")
                         .HasColumnType("int");
@@ -453,6 +435,9 @@ namespace DAL.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("bit");
 
+                    b.Property<bool>("IsManager")
+                        .HasColumnType("bit");
+
                     b.Property<bool>("IsNewEmployee")
                         .HasColumnType("bit");
 
@@ -473,11 +458,6 @@ namespace DAL.Migrations
 
                     b.Property<string>("PasswordTokenHash")
                         .HasColumnType("nvarchar(max)");
-
-                    b.Property<string>("Role")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)");
 
                     b.Property<string>("SecurityStamp")
                         .IsRequired()

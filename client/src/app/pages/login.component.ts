@@ -5,12 +5,13 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { Observable, switchMap } from 'rxjs';
 import { Api } from '../core/api';
 import { Auth, errorText } from '../core/auth';
+import { LOGO } from '../core/images';
 import { UI } from '../core/ui';
 
 @Component({
   standalone: true, imports: [UI, FormsModule],
   template: `
-  <main class="enter"><img src="assets/logo.svg" alt="מעוז, רפואה מקצועית בגישה אנושית">
+  <main class="enter"><img [src]="logo" alt="מעוז, רפואה מקצועית בגישה אנושית">
     <form *ngIf="step === 'password'" (ngSubmit)="login()"><h1>כניסה לפורטל הנהלים</h1>
       <label class="f">מייל<input id="email" name="email" type="email" dir="ltr" autocomplete="username" required [(ngModel)]="email"></label>
       <label class="f">סיסמה<input id="password" name="password" type="password" dir="ltr" autocomplete="current-password" required [(ngModel)]="password"></label>
@@ -32,6 +33,7 @@ import { UI } from '../core/ui';
   </main>`
 })
 export class LoginComponent {
+  logo = LOGO;
   private api = inject(Api); private auth = inject(Auth); private router = inject(Router); private route = inject(ActivatedRoute);
   step: 'password' | 'code' | 'forgot' | 'sent' = 'password';
   email = ''; password = ''; code = ''; error = ''; busy = false;

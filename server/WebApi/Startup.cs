@@ -8,6 +8,13 @@ namespace WebApi;
 
 public static class FilesLimit { public const long Bytes = 1L << 30; } // 1GB
 
+/// <summary>ההרשאה היחידה במערכת: מנהל או לא.</summary>
+public static class Roles
+{
+    public const string Manager = "Manager";
+    public static string Of(User u) => u.IsManager ? Manager : "Employee";
+}
+
 public static class Startup
 {
     /// <summary>מעדכן את מבנה מסד הנתונים, ובהרצה הראשונה יוצר את מנהל המערכת.</summary>
@@ -29,7 +36,7 @@ public static class Startup
         var admin = new User
         {
             FullName = opt.FirstAdminName, Email = AuthService.Normalize(opt.FirstAdminEmail), Classification = office,
-            Role = UserRole.Admin, CreatedAt = app.Services.GetRequiredService<Clock>().Now
+            IsManager = true, CreatedAt = app.Services.GetRequiredService<Clock>().Now
         };
         db.Users.Add(admin);
         scope.ServiceProvider.GetRequiredService<AuthService>().Invite(admin);
@@ -52,7 +59,7 @@ public class MailWorker(IServiceScopeFactory scopes, ILogger<MailWorker> log) : 
     }
 }
 
-/// <summary>בודק כל רבע שעה, בשעות היום, אם הגיע מועד של נוהל שנתי או של תזכורת.</summary>
+/// <summary>בודק כל רבע שעה, בשעות היום, אם הגיע מועד של חידוש שנתי או של תזכורת.</summary>
 public class ScheduleWorker(IServiceScopeFactory scopes, Clock clock, ILogger<ScheduleWorker> log) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken ct)
@@ -64,6 +71,7 @@ public class ScheduleWorker(IServiceScopeFactory scopes, Clock clock, ILogger<Sc
                 if (clock.Now.Hour is < 8 or >= 19) continue;
                 using var scope = scopes.CreateScope();
                 var d = scope.ServiceProvider.GetRequiredService<DispatchService>();
+                await d.FinishOnboardingAsync();
                 var sent = await d.RunScheduledAsync();
                 var reminded = await d.RunRemindersAsync();
                 if (sent + reminded > 0) log.LogInformation("נשלחו {Sent} הדרכות ו־{Reminded} תזכורות", sent, reminded);

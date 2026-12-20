@@ -1,12 +1,11 @@
 import { HttpClient } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 
-export type Role = 'Employee' | 'ProcedureManager' | 'Admin';
-export type ProcedureType = 'Annual' | 'NewEmployee' | 'OneTime';
+export type ProcedureType = 'NewEmployee' | 'Course' | 'Policy' | 'Protocol';
 export type Status = 'Open' | 'Failed' | 'Passed' | 'Superseded';
 
-export interface Me { id: number; fullName: string; email: string; role: Role; classification: string; }
-export interface UserInput { fullName: string; email: string; classificationId: number; isNewEmployee: boolean; role: Role; isActive: boolean; sendInvitation: boolean; }
+export interface Me { id: number; fullName: string; email: string; isManager: boolean; classification: string; }
+export interface UserInput { fullName: string; email: string; classificationId: number; isNewEmployee: boolean; isManager: boolean; isActive: boolean; sendInvitation: boolean; }
 export interface User extends Omit<UserInput, 'sendInvitation'> { id: number; classification: string; hasPassword: boolean; completed: number; total: number; }
 export interface UserHistory { procedure: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; }
 export interface ImportRow { row: number; fullName: string; email: string; classification: string; isNew: string; error?: string; }
@@ -19,33 +18,36 @@ export interface Option { text: string; isCorrect: boolean; }
 export interface Question { text: string; options: Option[]; }
 export interface FileInfo { id: number; kind: 'Video' | 'Attachment'; fileName: string; size: number; }
 export interface ProcedureInput {
-  name: string; topic1Id: number; topic2Id: number | null; topic3Id: number | null; managerId: number; effectiveDate: string; expirationDate: string;
+  name: string; topic1Id: number; topic2Id: number | null; topic3Id: number | null; effectiveDate: string; expirationDate: string;
   general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string;
-  type: ProcedureType; annualMonth: number | null; annualDay: number | null; autoSend: boolean; sendToFutureEmployees: boolean;
-  audienceIds: number[]; questions: Question[];
+  type: ProcedureType; audienceIds: number[]; questions: Question[];
 }
 export interface ProcedureRow {
   id: number; number: string; name: string; department: string; manager: string; type: ProcedureType; audience: string[]; audienceIds: number[];
-  annualMonth?: number; annualDay?: number; autoSend: boolean; lastSentAt?: string; hasVideo: boolean; questionCount: number;
+  lastSentAt?: string; hasVideo: boolean; questionCount: number;
   effectiveDate: string; expirationDate: string; inForce: boolean; missing: string[];
 }
-export interface Procedure { id: number; number: string; canEdit: boolean; data: ProcedureInput; manager: string; files: FileInfo[]; lastSentAt?: string; nextSend?: string; missing: string[]; }
+export interface Procedure { id: number; number: string; data: ProcedureInput; manager: string; files: FileInfo[]; lastSentAt?: string; missing: string[]; }
+export interface LibraryRow { id: number; number: string; name: string; type: ProcedureType; department: string; audience: string[]; manager: string; expirationDate: string; }
+export interface ProcedureText { general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string; }
+export interface LibraryItem extends ProcedureText { id: number; number: string; name: string; type: ProcedureType; manager: string; effectiveDate: string; expirationDate: string; files: FileInfo[]; }
 export interface Tracking {
   assignmentId: number; fullName: string; email: string; classification: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number;
-  totalQuestions?: number; attempts: number; completedAt?: string; reminderCount: number; mailFailed: boolean;
+  totalQuestions?: number; attempts: number; completedAt?: string; reminderCount: number; mailFailed: boolean; renewalDate?: string;
 }
-export interface TrainingRow { id: number; name: string; type: ProcedureType; hasVideo: boolean; questionCount: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; }
-export interface Training {
+export interface TrainingRow { id: number; name: string; type: ProcedureType; hasVideo: boolean; questionCount: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; renewalDate?: string; }
+export interface Training extends ProcedureText {
   id: number; procedureId: number; name: string; number: string; status: Status; videoWatched: boolean; learned: boolean; questionCount: number; requiredCorrect: number;
-  general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string; files: FileInfo[];
+  files: FileInfo[];
 }
 export interface QuizQuestion { id: number; text: string; options: { id: number; text: string }[]; }
 export interface QuizResult { correct: number; total: number; percent: number; passed: boolean; }
 
-export const TYPE_NAMES: Record<ProcedureType, string> = { Annual: 'שנתי', NewEmployee: 'לעובד חדש', OneTime: 'חד פעמי' };
-export const ROLE_NAMES: Record<Role, string> = { Employee: 'עובד', ProcedureManager: 'אחראי נהלים', Admin: 'מנהל מערכת' };
+export const TYPE_NAMES: Record<ProcedureType, string> = { NewEmployee: 'הדרכה לעובד חדש', Course: 'לומדה', Policy: 'נוהל', Protocol: 'פרוטוקול' };
 export const STATUS_NAMES: Record<Status, string> = { Open: 'טרם הושלם', Failed: 'לא עבר, לומד מחדש', Passed: 'עבר', Superseded: 'לא הושלם, הוחלף' };
 export const PASS_PERCENT = 80;
+export const textSections = (t: ProcedureText) => [['כללי', t.general], ['מטרות הנוהל', t.purpose], ['הגדרות', t.definitions], ['אחריות וסמכות', t.responsibility], ['הנוהל חל על', t.appliesTo], ['תהליך העבודה', t.process]]
+  .map(([title, html]) => ({ title, html }));
 
 @Injectable({ providedIn: 'root' })
 export class Api {

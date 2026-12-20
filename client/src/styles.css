@@ -52,11 +52,6 @@ h2{font-size:21px;margin:28px 0 12px;line-height:1.25}h2:first-child{margin-top:
 .open{background:#fff6d6;border:1px solid #e5c75a;border-radius:10px;padding:10px 14px;margin:0 0 16px;font-size:15px;color:#4a3a00}
 .q{border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
 .q .op{display:flex;gap:10px;align-items:center;margin-top:8px}
-.yr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:0 24px}
-.yr section{border-top:4px solid var(--c);padding-top:12px;margin-bottom:24px}
-.yr .pulse{color:inherit;text-decoration:none;display:block;width:100%;text-align:start;background:var(--pl);border:0;border-radius:10px;padding:12px 14px;margin-bottom:8px}
-.yr .pulse:hover{background:#ecd9f4}
-.yr b{display:block;font-weight:600}
 .pr{height:12px;background:#eadff0;border-radius:6px;overflow:hidden}.pr i{display:block;height:100%;background:var(--c)}
 .sum{display:grid;grid-template-columns:auto minmax(0,1fr);gap:20px;align-items:center;margin-bottom:22px}
 .sum strong{font-size:44px;line-height:1;font-weight:600;color:var(--p)}

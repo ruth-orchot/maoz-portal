@@ -5,13 +5,22 @@ using Microsoft.EntityFrameworkCore;
 namespace BLL;
 
 /// <summary>הצד של העובד: לימוד ואז שאלון. כישלון מחזיר ללימוד.</summary>
-public class TrainingService(MaozDbContext db, Clock clock)
+public class TrainingService(MaozDbContext db, Clock clock, DispatchService dispatch)
 {
-    public Task<List<TrainingRow>> ListAsync(int userId) => db.Assignments
-        .Where(a => a.UserId == userId && a.Status != AssignmentStatus.Superseded)
-        .OrderByDescending(a => a.SentAt)
-        .Select(a => new TrainingRow(a.Id, a.Procedure!.Name, a.Procedure.Type, a.Procedure.Files.Any(f => f.Kind == FileKind.Video),
-            a.Procedure.Questions.Count, a.SentAt, a.Status, a.CorrectAnswers, a.TotalQuestions, a.CompletedAt)).ToListAsync();
+    public async Task<List<TrainingRow>> ListAsync(int userId)
+    {
+        var rows = await db.Assignments.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Status != AssignmentStatus.Superseded)
+            .OrderByDescending(a => a.SentAt)
+            .Select(a => new
+            {
+                a.Id, a.Procedure!.Name, a.Procedure.Type, HasVideo = a.Procedure.Files.Any(f => f.Kind == FileKind.Video), Questions = a.Procedure.Questions.Count,
+                a.SentAt, a.Status, a.CorrectAnswers, a.TotalQuestions, a.CompletedAt,
+                IsLast = !db.Assignments.Any(b => b.ProcedureId == a.ProcedureId && b.UserId == userId && b.Cycle > a.Cycle)
+            }).ToListAsync();
+        return rows.Select(a => new TrainingRow(a.Id, a.Name, a.Type, a.HasVideo, a.Questions, a.SentAt, a.Status, a.CorrectAnswers, a.TotalQuestions,
+            a.CompletedAt, a.IsLast ? Rules.RenewalDate(a.Type, a.CompletedAt) : null)).ToList();
+    }
 
     public async Task<TrainingDto> GetAsync(int id, int userId)
     {
@@ -67,6 +76,7 @@ public class TrainingService(MaozDbContext db, Clock clock)
         if (passed) a.CompletedAt = clock.Now;
         else { a.LearnedAt = null; a.VideoWatchedAt = null; }
         await db.SaveChangesAsync();
+        if (passed && a.Procedure.Type == ProcedureType.NewEmployee) await dispatch.FinishOnboardingAsync(userId);
         return new(correct, qs.Count, Rules.Percent(correct, qs.Count), passed);
     }
 

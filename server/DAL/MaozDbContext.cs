@@ -17,7 +17,6 @@ public class MaozDbContext(DbContextOptions<MaozDbContext> options) : DbContext(
 
     protected override void ConfigureConventions(ModelConfigurationBuilder b)
     {
-        b.Properties<UserRole>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<ProcedureType>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<AssignmentStatus>().HaveConversion<string>().HaveMaxLength(20);
         b.Properties<FileKind>().HaveConversion<string>().HaveMaxLength(20);

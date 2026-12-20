@@ -1,7 +1,7 @@
 namespace Entity;
 
-public enum UserRole { Employee, ProcedureManager, Admin }
-public enum ProcedureType { Annual, NewEmployee, OneTime }
+/// <summary>הדרכה לעובד חדש, לומדה, נוהל ופרוטוקול. שלושת האחרונים חוזרים אחת לשנה.</summary>
+public enum ProcedureType { NewEmployee, Course, Policy, Protocol }
 public enum AssignmentStatus { Open, Failed, Passed, Superseded }
 public enum FileKind { Attachment, Video }
 
@@ -20,8 +20,9 @@ public class User
     public string Email { get; set; } = "";
     public int ClassificationId { get; set; }
     public Classification? Classification { get; set; }
+    /// <summary>יורד לבד כשהעובד עובר את כל ההדרכות לעובד חדש.</summary>
     public bool IsNewEmployee { get; set; }
-    public UserRole Role { get; set; }
+    public bool IsManager { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; }
 
@@ -62,6 +63,7 @@ public class Procedure
     public int? Topic2Id { get; set; }
     public int? Topic3Id { get; set; }
     public int SerialNumber { get; set; }
+    /// <summary>אחראי הנוהל: המנהל שהוסיף אותו. לתצוגה בלבד, אינו קובע הרשאה.</summary>
     public int ManagerId { get; set; }
     public User? Manager { get; set; }
     public DateOnly EffectiveDate { get; set; }
@@ -75,14 +77,7 @@ public class Procedure
     public string Process { get; set; } = "";
 
     public ProcedureType Type { get; set; }
-    public int? AnnualMonth { get; set; }
-    public int? AnnualDay { get; set; }
-    public bool AutoSend { get; set; }
-    /// <summary>מתי נקבע המועד. מונע שליחה מיידית כשקובעים תאריך שכבר עבר השנה.</summary>
-    public DateOnly ScheduleSetOn { get; set; }
-    public int? LastAutoYear { get; set; }
-    /// <summary>לנוהל חד פעמי: האם לשלוח גם לעובדים חדשים שייקלטו בעתיד.</summary>
-    public bool SendToFutureEmployees { get; set; }
+    /// <summary>ריק עד השליחה הראשונה. אחריה המערכת שולחת לבד לכל עובד במועד שלו.</summary>
     public DateTime? LastSentAt { get; set; }
 
     /// <summary>ריק פירושו כל העובדים.</summary>
@@ -120,7 +115,7 @@ public class ProcedureFile
     public long Size { get; set; }
 }
 
-/// <summary>הדרכה שנשלחה לעובד. נוהל שנתי מקבל רשומה חדשה בכל שנה (Cycle); בשאר הסוגים Cycle הוא 0.</summary>
+/// <summary>הדרכה שנשלחה לעובד. בכל חידוש שנתי נוספת רשומה, ו־Cycle הוא מספר הסבב של העובד בנוהל הזה (1, 2, ...).</summary>
 public class Assignment
 {
     public int Id { get; set; }

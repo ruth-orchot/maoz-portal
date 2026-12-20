@@ -15,8 +15,10 @@ public class MailQueue(MaozDbContext db, Clock clock, IOptions<AppOptions> app)
     private string Url(string path) => app.Value.BaseUrl.TrimEnd('/') + path;
     private static string H(string s) => WebUtility.HtmlEncode(s);
 
-    public void Training(Assignment a, User u, Procedure p) => Add(u.Email, $"הדרכה חדשה: {p.Name}", $"שלום {H(u.FullName)},",
-        $"נשלחה אליך ההדרכה \"{H(p.Name)}\". יש ללמוד את הנוהל ולענות על {p.Questions.Count} שאלות. ציון עובר: {Rules.PassPercent}.",
+    /// <param name="previous">מתי העובד השלים את הסבב הקודם. ריק בפעם הראשונה.</param>
+    public void Training(Assignment a, User u, Procedure p, DateTime? previous) => Add(u.Email, (previous == null ? "הדרכה חדשה: " : "חידוש שנתי: ") + p.Name, $"שלום {H(u.FullName)},",
+        (previous is DateTime d ? $"ההדרכה \"{H(p.Name)}\", שהשלמת בתאריך {d:dd/MM/yyyy}, נפתחה לך לחידוש שנתי. יש להשלים אותה עד {d.AddYears(1):dd/MM/yyyy}." : $"נשלחה אליך ההדרכה \"{H(p.Name)}\".") +
+        $" יש ללמוד את הנוהל ולענות על {p.Questions.Count} שאלות. ציון עובר: {Rules.PassPercent}.",
         "כניסה להדרכה", "/training/" + a.Id, a.Id);
 
     public void Reminder(Assignment a, User u, Procedure p) => Add(u.Email, $"תזכורת: ההדרכה \"{p.Name}\" עדיין מחכה לך", $"שלום {H(u.FullName)},",

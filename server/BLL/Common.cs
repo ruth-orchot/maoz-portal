@@ -7,7 +7,6 @@ public class AppException(string message, int status = 400) : Exception(message)
 {
     public int Status { get; } = status;
     public static AppException NotFound(string what) => new(what + " לא נמצא.", 404);
-    public static AppException Forbidden() => new("אין הרשאה לביצוע הפעולה.", 403);
 }
 
 /// <summary>שעון ישראל, בלי תלות באזור הזמן של השרת.</summary>
@@ -48,11 +47,7 @@ public class StorageOptions
     public string Container { get; set; } = "maoz-procedures";
 }
 
-public record CurrentUser(int Id, UserRole Role)
-{
-    public bool IsAdmin => Role == UserRole.Admin;
-    public bool CanManage => Role != UserRole.Employee;
-}
+public record CurrentUser(int Id, bool IsManager);
 
 public static class Rules
 {
@@ -62,10 +57,27 @@ public static class Rules
     public static bool Passed(int correct, int total) => total > 0 && correct * 100 >= PassPercent * total;
     public static int Percent(int correct, int total) => total == 0 ? 0 : (int)Math.Round(correct * 100.0 / total);
 
+    public static bool IsAnnual(ProcedureType t) => t != ProcedureType.NewEmployee;
+
+    /// <summary>מתי ההדרכה נפתחת שוב: חודש לפני שעוברת שנה מאז שהעובד השלים אותה.</summary>
+    public static DateOnly? RenewalDate(ProcedureType type, DateTime? completedAt) =>
+        IsAnnual(type) && completedAt is DateTime d ? DateOnly.FromDateTime(d.AddYears(1).AddMonths(-1)) : null;
+
+    /// <summary>נהלים ופרוטוקולים בתוקף שהטקסט שלהם הושלם פתוחים לקריאה לכל העובדים.</summary>
+    public static bool InLibrary(Procedure p, DateOnly today) =>
+        p.Type is ProcedureType.Policy or ProcedureType.Protocol && InForce(p, today) && MissingText(p).Count == 0;
+
     public static bool InForce(Procedure p, DateOnly today) => p.EffectiveDate <= today && p.ExpirationDate >= today;
 
     /// <summary>מה חסר כדי שאפשר יהיה לשלוח את הנוהל. דורש ש־Questions נטענו.</summary>
     public static List<string> Missing(Procedure p)
+    {
+        var m = MissingText(p);
+        if (p.Questions.Count == 0) m.Add("שאלון");
+        return m;
+    }
+
+    private static List<string> MissingText(Procedure p)
     {
         var m = new List<string>();
         void Need(string html, string name) { if (IsEmptyHtml(html)) m.Add(name); }
@@ -75,7 +87,6 @@ public static class Rules
         Need(p.Responsibility, "אחריות וסמכות");
         Need(p.AppliesTo, "הנוהל חל על");
         Need(p.Process, "תהליך העבודה");
-        if (p.Questions.Count == 0) m.Add("שאלון");
         return m;
     }
 
