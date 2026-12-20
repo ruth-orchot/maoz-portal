@@ -41,6 +41,8 @@ export class UsersComponent {
   readFile(input: HTMLInputElement) {
     const f = input.files?.[0];
     if (!f) return;
+    // השרת מגביל את הבקשה כולה ל־10,000,000 בתים; הדפדפן לא מקבל את תשובת ה־413 אם הקובץ כבר נשלח, ולכן בודקים לפני השליחה
+    if (f.size > 9_990_000) { input.value = ''; this.toast.error('הקובץ גדול מ־10MB.'); return; }
     this.api.upload<ImportRow[]>('users/import/preview', f).subscribe(e => { if (e.type === HttpEventType.Response) this.preview = e.body!; });
     input.value = '';
   }
