@@ -8,7 +8,7 @@
   <div class="tabs" role="tablist"><button *ngFor="let t of tabs" role="tab" [attr.aria-selected]="tab === t[0]" (click)="open(t[0])">{{t[1]}}</button></div>
 
   <section *ngIf="tab === 'content'">
-    <div class="g"><label class="f">שם הנוהל <span class="req" aria-hidden="true">*</span><input id="name" maxlength="100" required [(ngModel)]="d.name"></label>
+    <div class="g"><label class="f"><span class="lt">שם הנוהל <span class="req" aria-hidden="true">*</span></span><input id="name" maxlength="100" required [(ngModel)]="d.name"></label>
       <label class="f">מספר נוהל<input id="number" disabled [value]="p?.number ?? 'ייקבע בשמירה'"></label>
       <label class="f">אחראי נוהל<input id="manager" disabled [value]="p?.manager ?? auth.me?.fullName"></label></div>
     <h2>סוג</h2><div class="row"><label class="ck" *ngFor="let t of typeKeys"><input type="radio" name="ty" [checked]="d.type === t" (change)="d.type = t">{{types[t]}}</label></div>

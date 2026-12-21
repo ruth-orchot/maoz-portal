@@ -35,6 +35,7 @@ input[type=radio],input[type=checkbox]{width:20px;height:20px;accent-color:var(-
 textarea{min-height:92px;resize:vertical}
 label.f{display:grid;gap:5px;font-weight:500;align-content:start}
 label.f>*{font-weight:400}
+label.f>.lt{font-weight:500}
 .ck{display:flex;gap:10px;align-items:center;min-height:44px}
 .g{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));margin-bottom:18px}
 table{width:100%;border-collapse:collapse;font-size:15px}
