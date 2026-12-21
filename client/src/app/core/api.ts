@@ -4,15 +4,17 @@ import { inject, Injectable } from '@angular/core';
 export type ProcedureType = 'NewEmployee' | 'Course' | 'Policy' | 'Protocol';
 export type Status = 'Open' | 'Failed' | 'Passed' | 'Superseded';
 
-export interface Me { id: number; fullName: string; email: string; isManager: boolean; classification: string; }
-export interface UserInput { fullName: string; email: string; classificationId: number; isNewEmployee: boolean; isManager: boolean; isActive: boolean; sendInvitation: boolean; }
-export interface User extends Omit<UserInput, 'sendInvitation'> { id: number; classification: string; hasPassword: boolean; completed: number; total: number; }
+export interface Me { id: number; fullName: string; email: string; isManager: boolean; department?: string; }
+export interface UserInput { fullName: string; email: string; departmentId: number; isNewEmployee: boolean; isManager: boolean; isActive: boolean; sendInvitation: boolean; }
+export interface User extends Omit<UserInput, 'sendInvitation' | 'departmentId'> { id: number; departmentId?: number; department?: string; hasPassword: boolean; completed: number; total: number; }
 export interface UserHistory { procedure: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; }
-export interface ImportRow { row: number; fullName: string; email: string; classification: string; isNew: string; error?: string; }
+export interface ImportRow { row: number; fullName: string; email: string; department: string; isNew: string; error?: string; }
 export interface ImportResult { added: number; assigned: number; rejected: ImportRow[]; }
 export interface Named { id: number; name: string; }
-export interface Classification extends Named { isActive: boolean; }
-export interface Topic extends Classification { parentId?: number; level: number; code: string; }
+export interface Topic extends Named { isActive: boolean; parentId?: number; level: number; code: string; }
+/** מחלקה בקהל היעד. userIds ריק (null) פירושו כל עובדי המחלקה. */
+export interface AudienceInput { departmentId: number; userIds: number[] | null; }
+export interface Employee { id: number; fullName: string; departmentId?: number; isActive: boolean; }
 export interface Definition { id: number; term: string; text: string; }
 export interface Option { text: string; isCorrect: boolean; }
 export interface Question { text: string; options: Option[]; }
@@ -20,7 +22,7 @@ export interface FileInfo { id: number; kind: 'Video' | 'Attachment'; fileName: 
 export interface ProcedureInput {
   name: string; topic1Id: number; topic2Id: number | null; topic3Id: number | null; effectiveDate: string; expirationDate: string;
   general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string;
-  type: ProcedureType; audienceIds: number[]; questions: Question[];
+  type: ProcedureType; audience: AudienceInput[]; questions: Question[];
 }
 export interface ProcedureRow {
   id: number; number: string; name: string; department: string; manager: string; type: ProcedureType; audience: string[]; audienceIds: number[];
@@ -32,7 +34,7 @@ export interface LibraryRow { id: number; number: string; name: string; type: Pr
 export interface ProcedureText { general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string; }
 export interface LibraryItem extends ProcedureText { id: number; number: string; name: string; type: ProcedureType; manager: string; effectiveDate: string; expirationDate: string; files: FileInfo[]; }
 export interface Tracking {
-  assignmentId: number; fullName: string; email: string; classification: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number;
+  assignmentId: number; fullName: string; email: string; department?: string; cycle: number; sentAt: string; status: Status; correctAnswers?: number;
   totalQuestions?: number; attempts: number; completedAt?: string; reminderCount: number; lastReminderAt?: string; mailFailed: boolean; renewalDate?: string;
 }
 export interface TrainingRow { id: number; name: string; type: ProcedureType; hasVideo: boolean; questionCount: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; renewalDate?: string; }

@@ -10,8 +10,8 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
 {
     private const int MaxRows = 5000;
 
-    public Task<List<UserDto>> ListAsync() => db.Users.OrderBy(u => u.FullName).Select(u => new UserDto(u.Id, u.FullName, u.Email, u.ClassificationId,
-        u.Classification!.Name, u.IsNewEmployee, u.IsManager, u.IsActive, u.PasswordHash != null,
+    public Task<List<UserDto>> ListAsync() => db.Users.OrderBy(u => u.FullName).Select(u => new UserDto(u.Id, u.FullName, u.Email, u.DepartmentId,
+        u.Department!.Name, u.IsNewEmployee, u.IsManager, u.IsActive, u.PasswordHash != null,
         // רק הסבב האחרון של כל נוהל
         db.Assignments.Count(a => a.UserId == u.Id && a.Status == AssignmentStatus.Passed && !db.Assignments.Any(b => b.UserId == u.Id && b.ProcedureId == a.ProcedureId && b.Cycle > a.Cycle)),
         db.Assignments.Count(a => a.UserId == u.Id && !db.Assignments.Any(b => b.UserId == u.Id && b.ProcedureId == a.ProcedureId && b.Cycle > a.Cycle)))).ToListAsync();
@@ -26,11 +26,11 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
         if (!ValidEmail(email)) throw new AppException("כתובת המייל אינה תקינה.");
         if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id)) throw new AppException("כבר קיים עובד עם המייל הזה.");
         var u = id == null ? new User { CreatedAt = clock.Now } : await db.Users.FindAsync(id.Value) ?? throw AppException.NotFound("העובד");
-        if (!await db.Classifications.AnyAsync(c => c.Id == i.ClassificationId && (c.IsActive || c.Id == u.ClassificationId))) throw new AppException("הסיווג שנבחר אינו קיים או אינו פעיל.");
+        if (!await db.Topics.AnyAsync(t => t.Id == i.DepartmentId && t.ParentId == null && (t.IsActive || t.Id == u.DepartmentId))) throw new AppException("יש לבחור מחלקה פעילה.");
         if (id == me.Id && (!i.IsManager || !i.IsActive)) throw new AppException("אי אפשר להסיר מעצמך את הרשאת הניהול או להשבית את עצמך.");
 
-        var assignNow = i.IsNewEmployee && i.IsActive && (id == null || !u.IsNewEmployee || !u.IsActive || u.ClassificationId != i.ClassificationId);
-        (u.FullName, u.Email, u.ClassificationId, u.IsNewEmployee, u.IsManager, u.IsActive) = (i.FullName.Trim(), email, i.ClassificationId, i.IsNewEmployee, i.IsManager, i.IsActive);
+        var assignNow = i.IsNewEmployee && i.IsActive && (id == null || !u.IsNewEmployee || !u.IsActive || u.DepartmentId != i.DepartmentId);
+        (u.FullName, u.Email, u.DepartmentId, u.IsNewEmployee, u.IsManager, u.IsActive) = (i.FullName.Trim(), email, i.DepartmentId, i.IsNewEmployee, i.IsManager, i.IsActive);
         if (id == null) db.Users.Add(u);
         if (i.SendInvitation && u.IsActive) auth.Invite(u);
         await db.SaveChangesAsync();
@@ -46,20 +46,20 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
 
     // ---------- ייבוא מאקסל ----------
 
-    public static byte[] Template(IEnumerable<string> classifications)
+    public static byte[] Template(IEnumerable<string> departments)
     {
         using var wb = new XLWorkbook();
         var s = wb.AddWorksheet("עובדים");
         s.RightToLeft = true;
-        string[] heads = ["שם", "מייל", "סיווג", "עובד חדש"];
+        string[] heads = ["שם", "מייל", "מחלקה", "עובד חדש"];
         for (var c = 0; c < heads.Length; c++) s.Cell(1, c + 1).Value = heads[c];
         s.Row(1).Style.Font.Bold = true;
         s.Columns(1, 4).Width = 26;
         s.Range("D2:D2000").CreateDataValidation().List("\"כן,לא\"", true);
-        var list = wb.AddWorksheet("סיווגים");
+        var list = wb.AddWorksheet("מחלקות");
         list.RightToLeft = true;
         var r = 1;
-        foreach (var name in classifications) list.Cell(r++, 1).Value = name;
+        foreach (var name in departments) list.Cell(r++, 1).Value = name;
         if (r > 1) s.Range("C2:C2000").CreateDataValidation().List(list.Range(1, 1, r - 1, 1), true);
         using var ms = new MemoryStream();
         wb.SaveAs(ms);
@@ -77,10 +77,10 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
             var heads = used.FirstRow().Cells().ToDictionary(c => c.Address.ColumnNumber, c => c.GetString().Trim());
             int Col(params string[] names) => heads.FirstOrDefault(h => names.Contains(h.Value)).Key is var k and > 0 ? k
                 : throw new AppException($"חסרה בקובץ העמודה \"{names[0]}\".");
-            int name = Col("שם", "שם מלא", "שם עובד"), mail = Col("מייל", "כתובת מייל", "אימייל"), cls = Col("סיווג"), isNew = Col("עובד חדש", "חדש");
+            int name = Col("שם", "שם מלא", "שם עובד"), mail = Col("מייל", "כתובת מייל", "אימייל"), department = Col("מחלקה", "סיווג"), isNew = Col("עובד חדש", "חדש");
             var rows = used.RowsUsed().Skip(1).Select(r => r.WorksheetRow()).Select(r => new ImportRow(r.RowNumber(), r.Cell(name).GetString().Trim(),
-                    AuthService.Normalize(r.Cell(mail).GetString()), r.Cell(cls).GetString().Trim(), r.Cell(isNew).GetString().Trim(), null))
-                .Where(r => r.FullName + r.Email + r.Classification != "").ToList();
+                    AuthService.Normalize(r.Cell(mail).GetString()), r.Cell(department).GetString().Trim(), r.Cell(isNew).GetString().Trim(), null))
+                .Where(r => r.FullName + r.Email + r.Department != "").ToList();
             if (rows.Count > MaxRows) throw new AppException($"אפשר לייבא עד {MaxRows} עובדים בקובץ אחד.");
             return await ValidateAsync(rows);
         }
@@ -90,10 +90,10 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
     {
         if (i.Rows.Count > MaxRows) throw new AppException($"אפשר לייבא עד {MaxRows} עובדים בבת אחת.");
         var rows = await ValidateAsync(i.Rows);
-        var cls = await db.Classifications.ToDictionaryAsync(c => c.Name, c => c.Id);
+        var departments = await ActiveDepartmentsAsync();
         var users = rows.Where(r => r.Error == null).Select(r => new User
         {
-            FullName = r.FullName, Email = r.Email, ClassificationId = cls[r.Classification], IsNewEmployee = r.IsNew == "כן", CreatedAt = clock.Now
+            FullName = r.FullName, Email = r.Email, DepartmentId = departments[r.Department], IsNewEmployee = r.IsNew == "כן", CreatedAt = clock.Now
         }).ToList();
         db.Users.AddRange(users);
         if (i.SendInvitation) users.ForEach(auth.Invite);
@@ -106,7 +106,7 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
     private async Task<List<ImportRow>> ValidateAsync(List<ImportRow> rows)
     {
         var known = (await db.Users.Select(u => u.Email).ToListAsync()).ToHashSet();
-        var cls = (await db.Classifications.Where(c => c.IsActive).Select(c => c.Name).ToListAsync()).ToHashSet();
+        var departments = await ActiveDepartmentsAsync();
         var seen = new HashSet<string>();
         return rows.Select(r =>
         {
@@ -115,11 +115,16 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
                 : !ValidEmail(r.Email) ? "כתובת מייל לא תקינה"
                 : known.Contains(r.Email) ? "העובד כבר קיים במערכת"
                 : !seen.Add(r.Email) ? "המייל מופיע פעמיים בקובץ"
-                : !cls.Contains(r.Classification) ? "סיווג לא מוכר"
+                : !departments.ContainsKey(r.Department ?? "") ? "מחלקה לא מוכרת"
                 : r.IsNew is not ("כן" or "לא") ? "בעמודת עובד חדש יש לכתוב כן או לא" : null;
             return r with { Error = error };
         }).ToList();
     }
+
+    /// <summary>מחלקות פעילות לפי שם. אם שתי מחלקות באותו שם, נבחרת הראשונה.</summary>
+    private async Task<Dictionary<string, int>> ActiveDepartmentsAsync() =>
+        (await db.Topics.Where(t => t.ParentId == null && t.IsActive).OrderBy(t => t.Id).ToListAsync())
+            .GroupBy(t => t.Name.Trim()).ToDictionary(g => g.Key, g => g.First().Id);
 
     private static bool ValidEmail(string e) => e.Length is > 0 and <= 200 && MailAddress.TryCreate(e, out var a) && a.Address == e && a.Host.Contains('.');
 }

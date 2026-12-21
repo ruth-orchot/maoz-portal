@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, CanDeactivateFn, Router } from '@angular/router';
 import { EditorModule } from 'primeng/editor';
 import { forkJoin, of, switchMap } from 'rxjs';
-import { Api, Classification, Definition, FileInfo, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, STATUS_NAMES, Topic, Tracking, TYPE_NAMES } from '../core/api';
+import { Api, AudienceInput, Definition, Employee, FileInfo, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, STATUS_NAMES, Topic, Tracking, TYPE_NAMES } from '../core/api';
 import { Auth } from '../core/auth';
 import { Toast, UI } from '../core/ui';
 
@@ -18,7 +18,7 @@ export const unsavedGuard: CanDeactivateFn<ProcedureComponent> = c => !c.dirty |
 export class ProcedureComponent {
   private api = inject(Api); private router = inject(Router); private toast = inject(Toast); auth = inject(Auth);
   id = 0; p?: Procedure; d?: ProcedureInput; private saved = '';
-  topics: Topic[] = []; classes: Classification[] = []; definitions: Definition[] = [];
+  topics: Topic[] = []; employees: Employee[] = []; definitions: Definition[] = [];
   tab: Tab = 'content'; busy = false; tried = false; uploading = -1; dictionary = false; dictionaryQuery = '';
   tracking?: Tracking[]; previous = false; confirmSend = false;
   statuses = STATUS_NAMES; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
@@ -31,12 +31,12 @@ export class ProcedureComponent {
     route.paramMap.pipe(switchMap(m => {
       this.id = Number(m.get('id')) || 0;
       return forkJoin({
-        topics: this.api.get<Topic[]>('lookups/topics'), classes: this.api.get<Classification[]>('lookups/classifications'),
+        topics: this.api.get<Topic[]>('lookups/topics'), employees: this.api.get<Employee[]>('lookups/employees'),
         definitions: this.api.get<Definition[]>('lookups/definitions'),
         p: this.id ? this.api.get<Procedure>('procedures/' + this.id) : of(undefined)
       });
     })).subscribe(r => {
-      [this.topics, this.classes, this.definitions] = [r.topics, r.classes, r.definitions];
+      [this.topics, this.employees, this.definitions] = [r.topics, r.employees, r.definitions];
       if (r.p) this.set(r.p); else this.blank();
       if (tab && r.p) this.open(tab);
     });
@@ -48,7 +48,7 @@ export class ProcedureComponent {
     this.d = {
       name: '', topic1Id: 0, topic2Id: null, topic3Id: null,
       effectiveDate: iso(now), expirationDate: iso(new Date(now.getFullYear() + 2, now.getMonth(), now.getDate())),
-      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audienceIds: [], questions: []
+      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audience: [], questions: []
     };
     this.saved = this.snapshot();
   }
@@ -74,6 +74,12 @@ export class ProcedureComponent {
       this.tried = true;
       this.open('content');
       this.toast.error('יש למלא את כל שדות החובה. חסר: ' + missing.join(', ') + '.');
+      return;
+    }
+    const empty = this.d!.audience.filter(a => a.userIds && !a.userIds.length).map(a => this.departmentName(a.departmentId));
+    if (empty.length) {
+      this.open('send');
+      this.toast.error('צריך לבחור לפחות עובד אחד, או לשלוח לכל עובדי המחלקה: ' + empty.join(', ') + '.');
       return;
     }
     this.busy = true;
@@ -136,8 +142,21 @@ export class ProcedureComponent {
   removeOption(q: Question, i: number) { const [o] = q.options.splice(i, 1); if (o.isCorrect) q.options[0].isCorrect = true; }
 
   // ---------- שליחה ומעקב ----------
-  toggleAudience(id: number, on: boolean) { this.d!.audienceIds = on ? [...this.d!.audienceIds, id] : this.d!.audienceIds.filter(x => x !== id); }
-  get audienceText() { return this.classes.filter(c => this.d!.audienceIds.includes(c.id)).map(c => c.name).join(', ') || 'כל העובדים'; }
+  /** המחלקות הן הנושאים ברמה 1. */
+  get departments() { return this.topics.filter(t => t.level === 1); }
+  departmentName(id: number) { return this.topics.find(t => t.id === id)?.name ?? ''; }
+  inAudience(id: number) { return this.d!.audience.some(a => a.departmentId === id); }
+  toggleDepartment(id: number, on: boolean) {
+    this.d!.audience = on ? [...this.d!.audience, { departmentId: id, userIds: null }] : this.d!.audience.filter(a => a.departmentId !== id);
+  }
+  /** עובדי המחלקה לבחירה: הפעילים, ומי שכבר נבחר גם אם הושבת. */
+  staff(a: AudienceInput) { return this.employees.filter(e => e.departmentId === a.departmentId && (e.isActive || a.userIds?.includes(e.id))); }
+  activeStaff(a: AudienceInput) { return this.employees.filter(e => e.departmentId === a.departmentId && e.isActive); }
+  toggleUser(a: AudienceInput, id: number, on: boolean) { a.userIds = on ? [...a.userIds ?? [], id] : (a.userIds ?? []).filter(x => x !== id); }
+  selectAll(a: AudienceInput, on: boolean) { a.userIds = on ? this.activeStaff(a).map(e => e.id) : []; }
+  get audienceText() {
+    return this.d!.audience.map(a => this.departmentName(a.departmentId) + (a.userIds ? ` (${a.userIds.length} עובדים)` : '')).join(', ') || 'כל העובדים';
+  }
   send() {
     this.confirmSend = false; this.busy = true;
     this.api.post<number>(`procedures/${this.id}/send`).subscribe({

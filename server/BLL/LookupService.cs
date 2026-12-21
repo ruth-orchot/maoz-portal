@@ -4,19 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BLL;
 
-/// <summary>סיווגים, נושאים ומילון הגדרות.</summary>
+/// <summary>נושאים (מחלקות ברמה 1) ומילון הגדרות.</summary>
 public class LookupService(MaozDbContext db)
 {
-    public async Task SaveClassificationAsync(int? id, NameInput i)
-    {
-        var name = (i.Name ?? "").Trim();
-        if (name.Length is 0 or > 60) throw new AppException("יש להזין שם סיווג, עד 60 תווים.");
-        if (await db.Classifications.AnyAsync(c => c.Name == name && c.Id != id)) throw new AppException("כבר קיים סיווג בשם הזה.");
-        var c = id == null ? db.Classifications.Add(new()).Entity : await db.Classifications.FindAsync(id.Value) ?? throw AppException.NotFound("הסיווג");
-        (c.Name, c.IsActive) = (name, i.IsActive);
-        await db.SaveChangesAsync();
-    }
-
     public async Task SaveTopicAsync(int? id, TopicInput i)
     {
         var name = (i.Name ?? "").Trim();

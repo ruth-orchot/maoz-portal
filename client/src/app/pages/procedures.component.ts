@@ -1,18 +1,18 @@
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Api, Classification, ProcedureRow, ProcedureType, TYPE_NAMES } from '../core/api';
+import { Api, ProcedureRow, ProcedureType, Topic, TYPE_NAMES } from '../core/api';
 import { UI } from '../core/ui';
 
 @Component({ standalone: true, imports: [UI, FormsModule], templateUrl: './procedures.component.html' })
 export class ProceduresComponent {
-  rows?: ProcedureRow[]; classes: Classification[] = []; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
+  rows?: ProcedureRow[]; departments: Topic[] = []; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
   q = ''; type = ''; cls = 0; force = ''; sort: keyof ProcedureRow = 'number'; desc = false;
   columns: [keyof ProcedureRow, string][] = [['number', 'מספר'], ['name', 'שם הנוהל'], ['department', 'מחלקה'], ['manager', 'אחראי'], ['type', 'סוג']];
 
   constructor() {
     const api = inject(Api);
     api.get<ProcedureRow[]>('procedures').subscribe(r => this.rows = r);
-    api.get<Classification[]>('lookups/classifications').subscribe(c => this.classes = c);
+    api.get<Topic[]>('lookups/topics').subscribe(t => this.departments = t.filter(x => x.level === 1));
   }
   get list() {
     const q = this.q.trim();

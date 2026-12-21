@@ -5,21 +5,15 @@ public enum ProcedureType { NewEmployee, Course, Policy, Protocol }
 public enum AssignmentStatus { Open, Failed, Passed, Superseded }
 public enum FileKind { Attachment, Video }
 
-public class Classification
-{
-    public int Id { get; set; }
-    public string Name { get; set; } = "";
-    public bool IsActive { get; set; } = true;
-}
-
 public class User
 {
     public int Id { get; set; }
     public string FullName { get; set; } = "";
     /// <summary>נשמר תמיד באותיות קטנות; משמש גם כשם משתמש.</summary>
     public string Email { get; set; } = "";
-    public int ClassificationId { get; set; }
-    public Classification? Classification { get; set; }
+    /// <summary>נושא ברמה 1 בטבלת הנושאים. ריק רק למנהל הראשון שנוצר בהקמת המערכת.</summary>
+    public int? DepartmentId { get; set; }
+    public Topic? Department { get; set; }
     /// <summary>יורד לבד כשהעובד עובר את כל ההדרכות לעובד חדש.</summary>
     public bool IsNewEmployee { get; set; }
     public bool IsManager { get; set; }
@@ -80,10 +74,21 @@ public class Procedure
     /// <summary>ריק עד השליחה הראשונה. אחריה המערכת שולחת לבד לכל עובד במועד שלו.</summary>
     public DateTime? LastSentAt { get; set; }
 
-    /// <summary>ריק פירושו כל העובדים.</summary>
-    public List<Classification> Audience { get; set; } = new();
+    /// <summary>המחלקות שמקבלות את הנוהל. ריק פירושו כל העובדים.</summary>
+    public List<ProcedureDepartment> Departments { get; set; } = new();
+    /// <summary>העובדים שנבחרו במחלקות שבהן לא כל העובדים מקבלים.</summary>
+    public List<User> Recipients { get; set; } = new();
     public List<Question> Questions { get; set; } = new();
     public List<ProcedureFile> Files { get; set; } = new();
+}
+
+/// <summary>מחלקה בקהל היעד של נוהל: כל עובדיה, או רק העובדים שנבחרו ממנה (Procedure.Recipients).</summary>
+public class ProcedureDepartment
+{
+    public int ProcedureId { get; set; }
+    public int DepartmentId { get; set; }
+    public Topic? Department { get; set; }
+    public bool AllEmployees { get; set; } = true;
 }
 
 public class Question

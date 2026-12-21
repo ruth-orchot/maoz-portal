@@ -9,7 +9,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
     private static readonly string[] VideoTypes = [".mp4", ".webm"];
     private static readonly string[] AttachmentTypes = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp"];
 
-    private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Manager).Include(p => p.Audience).Include(p => p.Files)
+    private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Manager).Include(p => p.Departments).Include(p => p.Recipients).Include(p => p.Files)
         .Include(p => p.Questions).ThenInclude(q => q.Options).AsSplitQuery();
 
     public async Task<List<ProcedureRow>> ListAsync()
@@ -17,7 +17,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         var today = clock.Today;
         var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id);
         return (await Full.AsNoTracking().ToListAsync()).Select(p => new ProcedureRow(p.Id, Rules.Number(p, topics), p.Name, topics[p.Topic1Id].Name,
-            p.Manager!.FullName, p.Type, p.Audience.Select(c => c.Name).ToList(), p.Audience.Select(c => c.Id).ToList(),
+            p.Manager!.FullName, p.Type, Rules.AudienceNames(p, topics), p.Departments.Select(d => d.DepartmentId).ToList(),
             p.LastSentAt, p.Files.Any(f => f.Kind == FileKind.Video), p.Questions.Count, p.EffectiveDate, p.ExpirationDate, Rules.InForce(p, today), Rules.Missing(p)))
             .OrderBy(r => r.Number).ToList();
     }
@@ -31,10 +31,17 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         var p = await LoadAsync(id);
         var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
             p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type,
-            p.Audience.Select(c => c.Id).ToList(), ToDto(p.Questions));
+            AudienceOf(p), ToDto(p.Questions));
         return new(p.Id, await NumberAsync(p), data, p.Manager!.FullName,
             p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt, Rules.Missing(p));
     }
+
+    /// <summary>במחלקה שלא כולה נבחרה מוחזרים רק העובדים שעדיין שייכים אליה.</summary>
+    private static List<AudienceInput> AudienceOf(Procedure p) => p.Departments.Select(d => new AudienceInput(d.DepartmentId,
+        d.AllEmployees ? null : p.Recipients.Where(u => u.DepartmentId == d.DepartmentId).Select(u => u.Id).Order().ToList())).ToList();
+
+    public Task<List<EmployeeOption>> EmployeesAsync() => db.Users.Where(u => u.DepartmentId != null).OrderBy(u => u.FullName)
+        .Select(u => new EmployeeOption(u.Id, u.FullName, u.DepartmentId, u.IsActive)).ToListAsync();
 
     // ---------- ספרייה: קריאה בלבד, לכל העובדים ----------
 
@@ -42,10 +49,10 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
     {
         var today = clock.Today;
         var topics = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id);
-        var list = await db.Procedures.AsNoTracking().Include(p => p.Manager).Include(p => p.Audience).AsSplitQuery()
+        var list = await db.Procedures.AsNoTracking().Include(p => p.Manager).Include(p => p.Departments).Include(p => p.Recipients).AsSplitQuery()
             .Where(p => (p.Type == ProcedureType.Policy || p.Type == ProcedureType.Protocol) && p.EffectiveDate <= today && p.ExpirationDate >= today).ToListAsync();
         return list.Where(p => Rules.InLibrary(p, today)).Select(p => new LibraryRow(p.Id, Rules.Number(p, topics), p.Name, p.Type, topics[p.Topic1Id].Name,
-            p.Audience.Select(c => c.Name).ToList(), p.Manager!.FullName, p.ExpirationDate)).OrderBy(r => r.Number).ToList();
+            Rules.AudienceNames(p, topics), p.Manager!.FullName, p.ExpirationDate)).OrderBy(r => r.Number).ToList();
     }
 
     public async Task<LibraryDto> LibraryItemAsync(int id)
@@ -76,8 +83,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         (p.General, p.Purpose, p.Definitions) = (RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions));
         (p.Responsibility, p.AppliesTo, p.Process) = (RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
 
-        p.Audience.Clear();
-        p.Audience.AddRange(await db.Classifications.Where(c => i.AudienceIds.Contains(c.Id)).ToListAsync());
+        await SetAudienceAsync(p, i.Audience ?? []);
 
         // שאלון שלא השתנה נשאר עם אותם מזהים, כדי לא לפסול עובד שנמצא באמצע מענה
         if (!Same(ToDto(p.Questions), i.Questions))
@@ -125,6 +131,42 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         }
         if (i.Questions.Count == 0 && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
             throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ולכן אי אפשר למחוק את כל השאלון.");
+    }
+
+    /// <summary>מחלקה חייבת להיות נושא ברמה 1, פעיל או כזה שכבר נבחר. במחלקה שלא כולה נבחרה צריך לפחות עובד אחד ממנה.</summary>
+    private async Task SetAudienceAsync(Procedure p, List<AudienceInput> audience)
+    {
+        if (audience.GroupBy(a => a.DepartmentId).Any(g => g.Count() > 1)) throw new AppException("מחלקה נבחרה פעמיים בקהל היעד.");
+        var ids = audience.Select(a => a.DepartmentId).ToList();
+        var current = p.Departments.Select(d => d.DepartmentId).ToHashSet();
+        var departments = await db.Topics.Where(t => ids.Contains(t.Id) && t.ParentId == null).ToDictionaryAsync(t => t.Id);
+        var picked = audience.SelectMany(a => a.UserIds ?? []).Distinct().ToList();
+        var users = await db.Users.Where(u => picked.Contains(u.Id)).ToListAsync();
+        var oldRecipients = p.Recipients.Select(u => u.Id).ToHashSet();
+
+        var rows = new List<ProcedureDepartment>();
+        var recipients = new List<User>();
+        foreach (var a in audience)
+        {
+            if (!departments.TryGetValue(a.DepartmentId, out var t)) throw new AppException("אחת המחלקות שנבחרו אינה קיימת.");
+            if (!t.IsActive && !current.Contains(t.Id)) throw new AppException($"המחלקה {t.Name} אינה פעילה.");
+            if (a.UserIds != null)
+            {
+                // עובד שעבר מחלקה או הושבת אינו נשמר, אלא אם כבר היה בחירה קיימת ועדיין שייך למחלקה
+                var chosen = users.Where(u => a.UserIds.Contains(u.Id) && u.DepartmentId == t.Id && (u.IsActive || oldRecipients.Contains(u.Id))).ToList();
+                if (chosen.Count == 0) throw new AppException($"במחלקה {t.Name} צריך לבחור לפחות עובד אחד, או לשלוח לכל עובדי המחלקה.");
+                recipients.AddRange(chosen);
+            }
+            rows.Add(new ProcedureDepartment { DepartmentId = t.Id, AllEmployees = a.UserIds == null });
+        }
+        p.Departments.RemoveAll(d => !rows.Any(x => x.DepartmentId == d.DepartmentId));
+        foreach (var x in rows)
+        {
+            var d = p.Departments.FirstOrDefault(d => d.DepartmentId == x.DepartmentId);
+            if (d == null) p.Departments.Add(x); else d.AllEmployees = x.AllEmployees;
+        }
+        p.Recipients.RemoveAll(u => !recipients.Any(x => x.Id == u.Id));
+        p.Recipients.AddRange(recipients.Where(x => !p.Recipients.Any(u => u.Id == x.Id)));
     }
 
     private static List<QuestionDto> ToDto(IEnumerable<Question> qs) => qs.OrderBy(q => q.Order)
@@ -187,11 +229,11 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
 
     public async Task<List<TrackingRow>> TrackingAsync(int id)
     {
-        var rows = await db.Assignments.AsNoTracking().Include(a => a.User!.Classification).Include(a => a.Procedure).Where(a => a.ProcedureId == id).ToListAsync();
+        var rows = await db.Assignments.AsNoTracking().Include(a => a.User!.Department).Include(a => a.Procedure).Where(a => a.ProcedureId == id).ToListAsync();
         var ids = rows.Select(r => r.Id).ToList();
         var failed = (await db.OutgoingMails.Where(m => m.AssignmentId != null && m.Failed && ids.Contains(m.AssignmentId.Value)).Select(m => m.AssignmentId!.Value).ToListAsync()).ToHashSet();
         return rows.OrderByDescending(a => a.Cycle).ThenBy(a => a.Status == AssignmentStatus.Passed).ThenBy(a => a.User!.FullName)
-            .Select(a => new TrackingRow(a.Id, a.User!.FullName, a.User.Email, a.User.Classification!.Name, a.Cycle, a.SentAt, a.Status, a.CorrectAnswers,
+            .Select(a => new TrackingRow(a.Id, a.User!.FullName, a.User.Email, a.User.Department?.Name, a.Cycle, a.SentAt, a.Status, a.CorrectAnswers,
                 a.TotalQuestions, a.Attempts, a.CompletedAt, a.ReminderCount, a.LastReminderAt, failed.Contains(a.Id), Rules.RenewalDate(a.Procedure!.Type, a.CompletedAt))).ToList();
     }
 }

@@ -1,23 +1,22 @@
 import { HttpEventType } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Api, Classification, ImportResult, ImportRow, STATUS_NAMES, User, UserHistory, UserInput } from '../core/api';
+import { Api, ImportResult, ImportRow, STATUS_NAMES, Topic, User, UserHistory, UserInput } from '../core/api';
 import { Toast, UI } from '../core/ui';
 
 @Component({ standalone: true, imports: [UI, FormsModule], templateUrl: './users.component.html' })
 export class UsersComponent {
   private api = inject(Api); private toast = inject(Toast);
-  users?: User[]; classes: Classification[] = []; statuses = STATUS_NAMES;
+  users?: User[]; departments: Topic[] = []; statuses = STATUS_NAMES;
   q = ''; cls = 0; state = ''; page = 0; readonly size = 50; busy = false;
   form?: UserInput; editing?: User; history?: { user: User; rows: UserHistory[] };
-  importing = false; preview?: ImportRow[]; invite = true; manageClasses = false; newClass = '';
+  importing = false; preview?: ImportRow[]; invite = true;
 
-  constructor() { this.load(); this.loadClasses(); }
+  constructor() { this.load(); this.api.get<Topic[]>('lookups/topics').subscribe(t => this.departments = t.filter(x => x.level === 1)); }
   load() { this.api.get<User[]>('users').subscribe(u => this.users = u); }
-  loadClasses() { this.api.get<Classification[]>('lookups/classifications').subscribe(c => this.classes = c); }
   get list() {
     const q = this.q.trim().toLowerCase();
-    return (this.users ?? []).filter(u => (!q || u.fullName.toLowerCase().includes(q) || u.email.includes(q)) && (!this.cls || u.classificationId === this.cls)
+    return (this.users ?? []).filter(u => (!q || u.fullName.toLowerCase().includes(q) || u.email.includes(q)) && (!this.cls || u.departmentId === this.cls)
       && (!this.state || (this.state === 'new' ? u.isNewEmployee : this.state === 'off' ? !u.isActive : u.completed < u.total)));
   }
   get pages() { return Math.ceil(this.list.length / this.size); }
@@ -25,8 +24,8 @@ export class UsersComponent {
 
   open(u?: User) {
     this.editing = u;
-    this.form = u ? { fullName: u.fullName, email: u.email, classificationId: u.classificationId, isNewEmployee: u.isNewEmployee, isManager: u.isManager, isActive: u.isActive, sendInvitation: false }
-      : { fullName: '', email: '', classificationId: this.classes.find(c => c.isActive)?.id ?? 0, isNewEmployee: true, isManager: false, isActive: true, sendInvitation: true };
+    this.form = u ? { fullName: u.fullName, email: u.email, departmentId: u.departmentId ?? 0, isNewEmployee: u.isNewEmployee, isManager: u.isManager, isActive: u.isActive, sendInvitation: false }
+      : { fullName: '', email: '', departmentId: 0, isNewEmployee: true, isManager: false, isActive: true, sendInvitation: true };
   }
   save() {
     this.busy = true;
@@ -58,10 +57,4 @@ export class UsersComponent {
     });
   }
   closeImport() { this.importing = false; this.preview = undefined; }
-
-  saveClass(name: string, isActive: boolean, id?: number) {
-    (id ? this.api.put('lookups/classifications/' + id, { name, isActive }) : this.api.post('lookups/classifications', { name, isActive })).subscribe({
-      next: () => { if (!id) this.newClass = ''; this.toast.show('הסיווג נשמר'); this.loadClasses(); this.load(); }, error: () => this.loadClasses()
-    });
-  }
 }

@@ -6,7 +6,6 @@ namespace DAL;
 public class MaozDbContext(DbContextOptions<MaozDbContext> options) : DbContext(options)
 {
     public DbSet<User> Users => Set<User>();
-    public DbSet<Classification> Classifications => Set<Classification>();
     public DbSet<Topic> Topics => Set<Topic>();
     public DbSet<Definition> Definitions => Set<Definition>();
     public DbSet<Procedure> Procedures => Set<Procedure>();
@@ -24,13 +23,12 @@ public class MaozDbContext(DbContextOptions<MaozDbContext> options) : DbContext(
 
     protected override void OnModelCreating(ModelBuilder b)
     {
-        b.Entity<Classification>(e => { e.Property(x => x.Name).HasMaxLength(60); e.HasIndex(x => x.Name).IsUnique(); });
         b.Entity<User>(e =>
         {
             e.Property(x => x.FullName).HasMaxLength(100);
             e.Property(x => x.Email).HasMaxLength(200);
             e.HasIndex(x => x.Email).IsUnique();
-            e.HasOne(x => x.Classification).WithMany().HasForeignKey(x => x.ClassificationId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Topic>(e =>
         {
@@ -46,9 +44,16 @@ public class MaozDbContext(DbContextOptions<MaozDbContext> options) : DbContext(
             e.HasOne<Topic>().WithMany().HasForeignKey(x => x.Topic1Id).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Topic>().WithMany().HasForeignKey(x => x.Topic2Id).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Topic>().WithMany().HasForeignKey(x => x.Topic3Id).OnDelete(DeleteBehavior.Restrict);
-            e.HasMany(x => x.Audience).WithMany().UsingEntity(j => j.ToTable("ProcedureAudience"));
+            e.HasMany(x => x.Departments).WithOne().HasForeignKey(x => x.ProcedureId);
+            e.HasMany(x => x.Recipients).WithMany().UsingEntity(j => j.ToTable("ProcedureRecipients"));
             e.HasMany(x => x.Questions).WithOne().HasForeignKey(x => x.ProcedureId);
             e.HasMany(x => x.Files).WithOne().HasForeignKey(x => x.ProcedureId);
+        });
+        b.Entity<ProcedureDepartment>(e =>
+        {
+            e.ToTable("ProcedureDepartments");
+            e.HasKey(x => new { x.ProcedureId, x.DepartmentId });
+            e.HasOne(x => x.Department).WithMany().HasForeignKey(x => x.DepartmentId).OnDelete(DeleteBehavior.Restrict);
         });
         b.Entity<Question>(e => { e.Property(x => x.Text).HasMaxLength(500); e.HasMany(x => x.Options).WithOne().HasForeignKey(x => x.QuestionId); });
         b.Entity<QuestionOption>().Property(x => x.Text).HasMaxLength(500);

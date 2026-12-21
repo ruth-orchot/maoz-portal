@@ -19,7 +19,7 @@ import { Toast, UI } from './core/ui';
         <a routerLink="/library" routerLinkActive="on">ספריית נהלים</a>
         <a routerLink="/my" routerLinkActive="on">ההדרכות שלי</a>
       </nav>
-      <div class="who">{{me.fullName}} · {{me.isManager ? 'מנהל' : me.classification}} <button class="l" (click)="logout()">יציאה</button></div>
+      <div class="who">{{me.fullName}} · {{me.isManager ? 'מנהל' : me.department}} <button class="l" (click)="logout()">יציאה</button></div>
     </div></header>
     <div class="page"><router-outlet></router-outlet></div>
     <footer><img [src]="icons" alt="">שירותי מעוז מוגשים בפריסה ארצית · זאב ז'בוטינסקי 61, פ"ת<br>לפניות: 03-3788888 · <span dir="ltr">moked24&#64;maoz-med.com</span></footer>

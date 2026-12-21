@@ -67,6 +67,16 @@ public static class Rules
     public static bool InLibrary(Procedure p, DateOnly today) =>
         p.Type is ProcedureType.Policy or ProcedureType.Protocol && InForce(p, today) && MissingText(p).Count == 0;
 
+    /// <summary>האם הנוהל מיועד לעובד: אין מחלקות (כל העובדים), או שמחלקת העובד נבחרה כולה, או שהעובד נבחר בה. דורש ש־Departments ו־Recipients נטענו.</summary>
+    public static bool Reaches(Procedure p, User u) => p.Departments.Count == 0
+        || p.Departments.Any(d => d.DepartmentId == u.DepartmentId && (d.AllEmployees || p.Recipients.Any(r => r.Id == u.Id)));
+
+    /// <summary>קהל היעד לתצוגה: שמות המחלקות, ולצד מחלקה שלא כולה נבחרה מספר העובדים שנבחרו בה.</summary>
+    public static List<string> AudienceNames(Procedure p, IReadOnlyDictionary<int, Topic> topics) => p.Departments
+        .Select(d => (Name: topics.TryGetValue(d.DepartmentId, out var t) ? t.Name : "", d))
+        .OrderBy(x => x.Name)
+        .Select(x => x.d.AllEmployees ? x.Name : $"{x.Name} ({p.Recipients.Count(r => r.DepartmentId == x.d.DepartmentId)} עובדים)").ToList();
+
     public static bool InForce(Procedure p, DateOnly today) => p.EffectiveDate <= today && p.ExpirationDate >= today;
 
     /// <summary>מה חסר כדי שאפשר יהיה לשלוח את הנוהל. דורש ש־Questions נטענו.</summary>

@@ -22,21 +22,6 @@ namespace DAL.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("ClassificationProcedure", b =>
-                {
-                    b.Property<int>("AudienceId")
-                        .HasColumnType("int");
-
-                    b.Property<int>("ProcedureId")
-                        .HasColumnType("int");
-
-                    b.HasKey("AudienceId", "ProcedureId");
-
-                    b.HasIndex("ProcedureId");
-
-                    b.ToTable("ProcedureAudience", (string)null);
-                });
-
             modelBuilder.Entity("Entity.Assignment", b =>
                 {
                     b.Property<int>("Id")
@@ -94,30 +79,6 @@ namespace DAL.Migrations
                         .IsUnique();
 
                     b.ToTable("Assignments");
-                });
-
-            modelBuilder.Entity("Entity.Classification", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("int");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(60)
-                        .HasColumnType("nvarchar(60)");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Name")
-                        .IsUnique();
-
-                    b.ToTable("Classifications");
                 });
 
             modelBuilder.Entity("Entity.Definition", b =>
@@ -275,6 +236,24 @@ namespace DAL.Migrations
                     b.ToTable("Procedures");
                 });
 
+            modelBuilder.Entity("Entity.ProcedureDepartment", b =>
+                {
+                    b.Property<int>("ProcedureId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("DepartmentId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("AllEmployees")
+                        .HasColumnType("bit");
+
+                    b.HasKey("ProcedureId", "DepartmentId");
+
+                    b.HasIndex("DepartmentId");
+
+                    b.ToTable("ProcedureDepartments", (string)null);
+                });
+
             modelBuilder.Entity("Entity.ProcedureFile", b =>
                 {
                     b.Property<int>("Id")
@@ -413,11 +392,11 @@ namespace DAL.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
-                    b.Property<int>("ClassificationId")
-                        .HasColumnType("int");
-
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2");
+
+                    b.Property<int?>("DepartmentId")
+                        .HasColumnType("int");
 
                     b.Property<string>("Email")
                         .IsRequired()
@@ -465,7 +444,7 @@ namespace DAL.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ClassificationId");
+                    b.HasIndex("DepartmentId");
 
                     b.HasIndex("Email")
                         .IsUnique();
@@ -473,19 +452,19 @@ namespace DAL.Migrations
                     b.ToTable("Users");
                 });
 
-            modelBuilder.Entity("ClassificationProcedure", b =>
+            modelBuilder.Entity("ProcedureUser", b =>
                 {
-                    b.HasOne("Entity.Classification", null)
-                        .WithMany()
-                        .HasForeignKey("AudienceId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                    b.Property<int>("ProcedureId")
+                        .HasColumnType("int");
 
-                    b.HasOne("Entity.Procedure", null)
-                        .WithMany()
-                        .HasForeignKey("ProcedureId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                    b.Property<int>("RecipientsId")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProcedureId", "RecipientsId");
+
+                    b.HasIndex("RecipientsId");
+
+                    b.ToTable("ProcedureRecipients", (string)null);
                 });
 
             modelBuilder.Entity("Entity.Assignment", b =>
@@ -534,6 +513,23 @@ namespace DAL.Migrations
                     b.Navigation("Manager");
                 });
 
+            modelBuilder.Entity("Entity.ProcedureDepartment", b =>
+                {
+                    b.HasOne("Entity.Topic", "Department")
+                        .WithMany()
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Entity.Procedure", null)
+                        .WithMany("Departments")
+                        .HasForeignKey("ProcedureId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Department");
+                });
+
             modelBuilder.Entity("Entity.ProcedureFile", b =>
                 {
                     b.HasOne("Entity.Procedure", null)
@@ -571,17 +567,33 @@ namespace DAL.Migrations
 
             modelBuilder.Entity("Entity.User", b =>
                 {
-                    b.HasOne("Entity.Classification", "Classification")
+                    b.HasOne("Entity.Topic", "Department")
                         .WithMany()
-                        .HasForeignKey("ClassificationId")
-                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasForeignKey("DepartmentId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.Navigation("Department");
+                });
+
+            modelBuilder.Entity("ProcedureUser", b =>
+                {
+                    b.HasOne("Entity.Procedure", null)
+                        .WithMany()
+                        .HasForeignKey("ProcedureId")
+                        .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("Classification");
+                    b.HasOne("Entity.User", null)
+                        .WithMany()
+                        .HasForeignKey("RecipientsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Entity.Procedure", b =>
                 {
+                    b.Navigation("Departments");
+
                     b.Navigation("Files");
 
                     b.Navigation("Questions");

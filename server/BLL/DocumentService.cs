@@ -381,13 +381,13 @@ public static class DocumentService
         using var wb = new XLWorkbook();
         var s = wb.AddWorksheet("מעקב");
         s.RightToLeft = true;
-        string[] heads = ["עובד", "מייל", "סיווג", "סבב", "נשלח", "מצב", "תשובות נכונות", "מספר שאלות", "ציון", "ניסיונות", "הושלם", "ייפתח לחידוש", "תזכורות", "תזכורת אחרונה", "המייל לא נמסר"];
+        string[] heads = ["עובד", "מייל", "מחלקה", "סבב", "נשלח", "מצב", "תשובות נכונות", "מספר שאלות", "ציון", "ניסיונות", "הושלם", "ייפתח לחידוש", "תזכורות", "תזכורת אחרונה", "המייל לא נמסר"];
         for (var c = 0; c < heads.Length; c++) s.Cell(1, c + 1).Value = heads[c];
         s.Row(1).Style.Font.Bold = true;
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
-            XLCellValue[] v = [r.FullName, r.Email, r.Classification, r.Cycle == 0 ? "" : r.Cycle, r.SentAt, StatusText(r.Status), r.CorrectAnswers, r.TotalQuestions,
+            XLCellValue[] v = [r.FullName, r.Email, r.Department, r.Cycle == 0 ? "" : r.Cycle, r.SentAt, StatusText(r.Status), r.CorrectAnswers, r.TotalQuestions,
                 r.CorrectAnswers is int k ? Rules.Percent(k, r.TotalQuestions ?? 0) : Blank.Value, r.Attempts, r.CompletedAt,
                 r.RenewalDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : Blank.Value, r.ReminderCount, r.LastReminderAt, r.MailFailed ? "כן" : ""];
             for (var c = 0; c < v.Length; c++) s.Cell(i + 2, c + 1).Value = v[c];

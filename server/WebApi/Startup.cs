@@ -30,12 +30,10 @@ public static class Startup
             app.Logger.LogWarning("אין משתמשים במערכת. יש להגדיר App:FirstAdminEmail ולהפעיל מחדש.");
             return;
         }
-        // הסיווגים שהוזכרו בהתכתבות; את השאר מוסיפים במסך העובדים
-        var office = new Classification { Name = "מטה" };
-        db.Classifications.AddRange(office, new Classification { Name = "הוספיס" });
+        // המחלקות מוגדרות במסך "מחלקות ונושאים"; מנהל המערכת הראשון נוצר בלי מחלקה
         var admin = new User
         {
-            FullName = opt.FirstAdminName, Email = AuthService.Normalize(opt.FirstAdminEmail), Classification = office,
+            FullName = opt.FirstAdminName, Email = AuthService.Normalize(opt.FirstAdminEmail),
             IsManager = true, CreatedAt = app.Services.GetRequiredService<Clock>().Now
         };
         db.Users.Add(admin);

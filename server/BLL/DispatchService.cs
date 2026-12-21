@@ -8,7 +8,7 @@ namespace BLL;
 /// <summary>כל מה שקשור לשליחת הדרכות ותזכורות. כל הפעולות בטוחות להרצה חוזרת.</summary>
 public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILogger<DispatchService> log)
 {
-    private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Audience).Include(p => p.Questions).AsSplitQuery();
+    private IQueryable<Procedure> Full => db.Procedures.Include(p => p.Departments).Include(p => p.Recipients).Include(p => p.Questions).AsSplitQuery();
 
     /// <summary>השליחה הראשונה של הנוהל, ידנית. מכאן והלאה RunScheduledAsync ממשיך לבד.</summary>
     public async Task<int> SendNowAsync(int procedureId)
@@ -45,15 +45,15 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         return total;
     }
 
-    /// <summary>עובד חדש מקבל בקליטה את ההדרכות לעובד חדש ואת כל התכנים השנתיים שמתאימים לסיווגו.</summary>
+    /// <summary>עובד חדש מקבל בקליטה את ההדרכות לעובד חדש ואת כל התכנים השנתיים שמיועדים לו.</summary>
     public async Task<int> AssignNewEmployeeAsync(User u)
     {
         if (!u.IsActive || !u.IsNewEmployee) return 0;
         var today = clock.Today;
         var list = await Full.Where(p => p.EffectiveDate <= today && p.ExpirationDate >= today
-            && (!p.Audience.Any() || p.Audience.Any(c => c.Id == u.ClassificationId))).ToListAsync();
+            && (!p.Departments.Any() || p.Departments.Any(d => d.DepartmentId == u.DepartmentId))).ToListAsync();
         var n = 0;
-        foreach (var p in list.Where(p => Rules.Missing(p).Count == 0))
+        foreach (var p in list.Where(p => Rules.Reaches(p, u) && Rules.Missing(p).Count == 0))
             n += await AssignAsync(p, [u]);
         await db.SaveChangesAsync();
         return n;
@@ -102,11 +102,12 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         return list.Count;
     }
 
-    private Task<List<User>> AudienceAsync(Procedure p)
+    private async Task<List<User>> AudienceAsync(Procedure p)
     {
-        var ids = p.Audience.Select(c => c.Id).ToList();
-        return db.Users.Where(u => u.IsActive && (ids.Count == 0 || ids.Contains(u.ClassificationId))
+        var departments = p.Departments.Select(d => (int?)d.DepartmentId).ToList();
+        var users = await db.Users.Where(u => u.IsActive && (departments.Count == 0 || departments.Contains(u.DepartmentId))
             && (p.Type != ProcedureType.NewEmployee || u.IsNewEmployee)).ToListAsync();
+        return users.Where(u => Rules.Reaches(p, u)).ToList();
     }
 
     /// <summary>פותח הדרכה למי שטרם קיבל, ולמי שהגיע מועד החידוש שלו. הדרכה שעדיין פתוחה נשארת כמו שהיא.</summary>

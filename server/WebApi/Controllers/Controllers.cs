@@ -36,7 +36,7 @@ public class AuthController(AuthService auth, MaozDbContext db) : BaseController
     [HttpPost("logout"), AllowAnonymous] public Task Logout() => HttpContext.SignOutAsync();
 
     [HttpGet("me"), DisableRateLimiting]
-    public Task<MeDto> GetMe() => db.Users.Where(u => u.Id == Me.Id).Select(u => new MeDto(u.Id, u.FullName, u.Email, u.IsManager, u.Classification!.Name)).SingleAsync();
+    public Task<MeDto> GetMe() => db.Users.Where(u => u.Id == Me.Id).Select(u => new MeDto(u.Id, u.FullName, u.Email, u.IsManager, u.Department!.Name)).SingleAsync();
 }
 
 [Route("api/users"), Authorize(Roles.Manager)]
@@ -51,15 +51,14 @@ public class UsersController(UserService users, MaozDbContext db) : BaseControll
     public async Task<List<ImportRow>> Preview(IFormFile file) { await using var s = file.OpenReadStream(); return await users.PreviewAsync(s); }
     [HttpPost("import")] public Task<ImportResult> Import(ImportInput i) => users.ImportAsync(i);
     [HttpGet("import/template")]
-    public async Task<IActionResult> Template() => File(UserService.Template(await db.Classifications.Where(c => c.IsActive).Select(c => c.Name).ToListAsync()), Xlsx, "קליטת עובדים.xlsx");
+    public async Task<IActionResult> Template() => File(UserService.Template(await db.Topics.Where(t => t.ParentId == null && t.IsActive).OrderBy(t => t.Code).Select(t => t.Name).ToListAsync()), Xlsx, "קליטת עובדים.xlsx");
 }
 
 [Route("api/lookups"), Authorize(Roles.Manager)]
-public class LookupsController(LookupService lookups, MaozDbContext db) : BaseController
+public class LookupsController(LookupService lookups, ProcedureService procedures, MaozDbContext db) : BaseController
 {
-    [HttpGet("classifications")] public Task<List<Classification>> Classifications() => db.Classifications.OrderBy(c => c.Name).ToListAsync();
-    [HttpPost("classifications")] public Task AddClassification(NameInput i) => lookups.SaveClassificationAsync(null, i);
-    [HttpPut("classifications/{id:int}")] public Task UpdateClassification(int id, NameInput i) => lookups.SaveClassificationAsync(id, i);
+    /// <summary>העובדים לבחירה בקהל היעד של נוהל.</summary>
+    [HttpGet("employees")] public Task<List<EmployeeOption>> Employees() => procedures.EmployeesAsync();
 
     [HttpGet("topics")] public Task<List<Topic>> Topics() => db.Topics.OrderBy(t => t.Code).ToListAsync();
     [HttpPost("topics")] public Task AddTopic(TopicInput i) => lookups.SaveTopicAsync(null, i);

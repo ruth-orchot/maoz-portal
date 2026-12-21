@@ -3,7 +3,7 @@
   <div class="row bar">
     <input id="q" aria-label="חיפוש נוהל" placeholder="חיפוש לפי שם, מספר או אחראי" [(ngModel)]="q">
     <select id="type" aria-label="סוג" [(ngModel)]="type"><option value="">כל הסוגים</option><option *ngFor="let t of typeKeys" [value]="t">{{types[t]}}</option></select>
-    <select id="cls" aria-label="סיווג" [(ngModel)]="cls"><option [ngValue]="0">כל הסיווגים</option><option *ngFor="let c of classes" [ngValue]="c.id">{{c.name}}</option></select>
+    <select id="cls" aria-label="מחלקה בקהל היעד" [(ngModel)]="cls"><option [ngValue]="0">כל קהלי היעד</option><option *ngFor="let c of departments" [ngValue]="c.id">{{c.name}}</option></select>
     <select id="force" aria-label="תוקף" [(ngModel)]="force"><option value="">בתוקף ושאינם בתוקף</option><option value="1">בתוקף</option><option value="0">לא בתוקף</option></select>
   </div>
 

@@ -22,7 +22,7 @@ public class FlowTests : IDisposable
     private readonly UserService users;
     private readonly AuthService auth;
     private readonly string folder = Path.Combine(Path.GetTempPath(), "maoz-" + Guid.NewGuid().ToString("N"));
-    private readonly Classification office = new() { Name = "מטה" }, hospice = new() { Name = "הוספיס" };
+    private readonly Topic office = new() { Name = "מטה", Code = "01", Level = 1 }, hospice = new() { Name = "הוספיס", Code = "02", Level = 1 };
     private readonly User admin;
     private CurrentUser Admin => new(admin.Id, true);
 
@@ -37,23 +37,23 @@ public class FlowTests : IDisposable
         auth = new(db, clock, mail);
         users = new(db, clock, auth, dispatch);
         procedures = new(db, clock, new LocalStorage(Options.Create(new StorageOptions { Folder = folder })));
-        admin = new() { FullName = "מנהלת", Email = "a@x.co", Classification = office, IsManager = true };
+        admin = new() { FullName = "מנהלת", Email = "a@x.co", Department = office, IsManager = true };
         db.AddRange(admin, hospice, new Topic { Name = "כללי", Code = "07", Level = 1 });
         db.SaveChanges();
     }
 
     public void Dispose() { conn.Dispose(); if (Directory.Exists(folder)) Directory.Delete(folder, true); }
 
-    private User Employee(string name, Classification c, bool isNew = false)
+    private User Employee(string name, Topic department, bool isNew = false)
     {
-        var u = new User { FullName = name, Email = name + "@x.co", Classification = c, IsNewEmployee = isNew };
+        var u = new User { FullName = name, Email = name + "@x.co", Department = department, IsNewEmployee = isNew };
         db.Add(u); db.SaveChanges();
         return u;
     }
 
     private ProcedureInput Input(ProcedureType type = ProcedureType.Policy, int questions = 5, params int[] audience) =>
-        new("נוהל", db.Topics.First().Id, null, null, new(2026, 1, 1), new(2030, 1, 1), "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>",
-            type, [.. audience],
+        new("נוהל", db.Topics.Single(t => t.Code == "07").Id, null, null, new(2026, 1, 1), new(2030, 1, 1), "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>", "<p>א</p>",
+            type, [.. audience.Select(d => new AudienceInput(d, null))],
             [.. Enumerable.Range(1, questions).Select(n => new QuestionDto("שאלה " + n, [new("נכון", true), new("לא", false)]))]);
 
     private Task<int> Add(ProcedureInput i) => procedures.SaveAsync(null, i, Admin);
@@ -70,13 +70,38 @@ public class FlowTests : IDisposable
     public void Passing_grade_is_80(int correct, int total, bool passed) => Assert.Equal(passed, Rules.Passed(correct, total));
 
     [Fact]
-    public async Task Procedure_is_sent_only_to_its_classification()
+    public async Task Procedure_is_sent_only_to_its_department()
     {
         var h = Employee("h", hospice); Employee("o", office);
         var id = await Add(Input(audience: hospice.Id));
         Assert.Equal(1, await dispatch.SendNowAsync(id));
         Assert.Equal(h.Id, (await db.Assignments.SingleAsync()).UserId);
         Assert.Equal(0, await dispatch.SendNowAsync(id));
+    }
+
+    [Fact]
+    public async Task Department_can_receive_only_selected_employees()
+    {
+        var h1 = Employee("h1", hospice); var h2 = Employee("h2", hospice); var o = Employee("o", office);
+        var i = Input() with { Audience = [new(hospice.Id, [h1.Id]), new(office.Id, null)] };
+        var id = await Add(i);
+        Assert.Equal(3, await dispatch.SendNowAsync(id)); // h1, o והמנהלת מהמטה
+        Assert.DoesNotContain(h2.Id, await db.Assignments.Select(a => a.UserId).ToListAsync());
+        Assert.Equal(["הוספיס (1 עובדים)", "מטה"], (await procedures.ListAsync()).Single().Audience);
+        Assert.Equal([h1.Id], (await procedures.GetAsync(id)).Data.Audience.Single(a => a.DepartmentId == hospice.Id).UserIds);
+
+        // עובד חדש במחלקה שנבחרו בה עובדים מסוימים אינו מקבל לבד
+        var n = await users.SaveAsync(null, new("חדש", "n@x.co", hospice.Id, true, false, true, false), Admin);
+        Assert.Equal(0, n.Assigned);
+
+        // עובד ממחלקה אחרת אינו נשמר כבחירה, ובחירה ריקה נדחית
+        await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, i with { Audience = [new(hospice.Id, [o.Id])] }, Admin));
+        await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, i with { Audience = [new(hospice.Id, [])] }, Admin));
+
+        // מעבר לכל עובדי המחלקה
+        await procedures.SaveAsync(id, i with { Audience = [new(hospice.Id, null)] }, Admin);
+        Assert.Empty(await db.Procedures.Where(p => p.Id == id).SelectMany(p => p.Recipients).ToListAsync());
+        Assert.Equal(2, await dispatch.SendNowAsync(id)); // h2 והעובד החדש, שלא קיבל בקליטה
     }
 
     private async Task<int> On(DateTime day) { clock.Value = day; return await dispatch.RunScheduledAsync(); }

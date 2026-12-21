@@ -48,8 +48,17 @@
   </section>
 
   <section *ngIf="tab === 'send'">
-    <h2>מי מקבל</h2><div class="row" style="margin-bottom:20px"><label class="ck"><input type="checkbox" #all [checked]="!d.audienceIds.length" (change)="d.audienceIds = []; all.checked = true">כל העובדים</label>
-      <ng-container *ngFor="let c of classes"><label class="ck" *ngIf="c.isActive || d.audienceIds.includes(c.id)"><input type="checkbox" #cb [checked]="d.audienceIds.includes(c.id)" (change)="toggleAudience(c.id, cb.checked)">{{c.name}}</label></ng-container></div>
+    <h2>מי מקבל</h2><div class="row" style="margin-bottom:12px"><label class="ck"><input type="checkbox" #all [checked]="!d.audience.length" (change)="d.audience = []; all.checked = true">כל העובדים</label>
+      <ng-container *ngFor="let t of departments"><label class="ck" *ngIf="t.isActive || inAudience(t.id)"><input type="checkbox" #cb [checked]="inAudience(t.id)" (change)="toggleDepartment(t.id, cb.checked)">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</label></ng-container></div>
+    <p class="hint" *ngIf="!departments.length">המחלקות מוגדרות ברמה הראשונה במסך "מחלקות ונושאים".</p>
+    <div class="q" *ngFor="let a of d.audience"><h3>{{departmentName(a.departmentId)}}</h3>
+      <div class="row"><label class="ck"><input type="radio" [name]="'dm' + a.departmentId" [checked]="!a.userIds" (change)="a.userIds = null">כל עובדי המחלקה ({{activeStaff(a).length}}), כולל עובדים שיצטרפו בהמשך</label>
+        <label class="ck"><input type="radio" [name]="'dm' + a.departmentId" [checked]="!!a.userIds" (change)="a.userIds = []">רק עובדים שאבחר</label></div>
+      <ng-container *ngIf="a.userIds as ids">
+        <p *ngIf="!staff(a).length">אין עובדים פעילים במחלקה הזו.</p>
+        <ng-container *ngIf="staff(a).length"><div class="row"><small>נבחרו {{ids.length}} מתוך {{staff(a).length}}</small><button class="l" type="button" (click)="selectAll(a, true)">בחירת כולם</button><button class="l" type="button" (click)="selectAll(a, false)">ניקוי</button></div>
+          <div class="row"><label class="ck" *ngFor="let e of staff(a)"><input type="checkbox" #ucb [checked]="ids.includes(e.id)" (change)="toggleUser(a, e.id, ucb.checked)">{{e.fullName}}{{e.isActive ? '' : ' (לא פעיל)'}}</label></div></ng-container>
+        <p class="err" *ngIf="!ids.length" role="alert">יש לבחור לפחות עובד אחד.</p></ng-container></div>
     <ng-container *ngIf="d.type !== 'NewEmployee'"><h2>מועד השליחה</h2>
       <p>אחרי השליחה הראשונה המערכת ממשיכה לבד: מי שטרם קיבל יקבל, ולכל עובד ההדרכה תיפתח שוב חודש לפני שעוברת שנה מאז שהשלים אותה. מי שלא השלים תוך חודש מקבל תזכורת אחת לשבוע.</p></ng-container>
     <p *ngIf="d.type === 'NewEmployee'">הנוהל נשלח אוטומטית ברגע שעובד נקלט ומסומן כעובד חדש. "שליחה עכשיו" שולחת למי שכבר מסומן כחדש וטרם קיבל.</p>
@@ -62,8 +71,8 @@
       <div class="sum"><strong>{{passed / latest.length | percent}}</strong><div><p style="margin:0 0 8px">{{passed}} מתוך {{latest.length}} עובדים עברו.</p><div class="pr"><i [style.width.%]="passed / latest.length * 100"></i></div></div></div>
       <div class="row bar"><label class="ck" *ngIf="tracking.length > latest.length"><input type="checkbox" id="previous" [(ngModel)]="previous">להציג גם סבבים קודמים</label>
         <button class="b" [disabled]="busy || !openCount" (click)="remind()">שליחת תזכורת עכשיו</button><a class="b o" [href]="'/api/procedures/' + id + '/tracking/xlsx'">ייצוא לאקסל</a></div>
-      <div class="x"><table class="stack"><thead><tr><th>עובד</th><th>סיווג</th><th>סבב</th><th>נשלח</th><th>מצב</th><th>תשובות נכונות</th><th>ניסיונות</th><th>הושלם</th><th>ייפתח לחידוש</th><th>תזכורות</th></tr></thead><tbody>
-        <tr *ngFor="let t of shown"><td data-l="עובד"><div>{{t.fullName}}<small dir="ltr" style="text-align:right">{{t.email}}</small></div></td><td data-l="סיווג">{{t.classification}}</td><td data-l="סבב">{{t.cycle || ''}}</td><td data-l="נשלח"><div>{{t.sentAt | date:'dd/MM/yyyy'}}<small class="err" style="margin:0" *ngIf="t.mailFailed">המייל לא נמסר</small></div></td>
+      <div class="x"><table class="stack"><thead><tr><th>עובד</th><th>מחלקה</th><th>סבב</th><th>נשלח</th><th>מצב</th><th>תשובות נכונות</th><th>ניסיונות</th><th>הושלם</th><th>ייפתח לחידוש</th><th>תזכורות</th></tr></thead><tbody>
+        <tr *ngFor="let t of shown"><td data-l="עובד"><div>{{t.fullName}}<small dir="ltr" style="text-align:right">{{t.email}}</small></div></td><td data-l="מחלקה">{{t.department}}</td><td data-l="סבב">{{t.cycle || ''}}</td><td data-l="נשלח"><div>{{t.sentAt | date:'dd/MM/yyyy'}}<small class="err" style="margin:0" *ngIf="t.mailFailed">המייל לא נמסר</small></div></td>
           <td data-l="מצב"><span class="tag" [class.ok]="t.status === 'Passed'" [class.bad]="t.status === 'Failed'">{{statuses[t.status]}}</span></td><td data-l="תשובות נכונות">{{t.correctAnswers == null ? 'אין עדיין' : t.correctAnswers + ' מתוך ' + t.totalQuestions}}</td><td data-l="ניסיונות">{{t.attempts}}</td><td data-l="הושלם">{{t.completedAt ? (t.completedAt | date:'dd/MM/yyyy') : 'לא'}}</td><td data-l="לחידוש">{{t.renewalDate ? (t.renewalDate | date:'dd/MM/yyyy') : ''}}</td><td data-l="תזכורות"><div>{{t.reminderCount}}<small *ngIf="t.lastReminderAt">אחרונה {{t.lastReminderAt | date:'dd/MM/yyyy'}}</small></div></td></tr></tbody></table></div>
     </ng-container></section>
 </main>
