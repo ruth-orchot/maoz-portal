@@ -77,18 +77,13 @@ public static class Rules
         return m;
     }
 
-    private static List<string> MissingText(Procedure p)
-    {
-        var m = new List<string>();
-        void Need(string html, string name) { if (IsEmptyHtml(html)) m.Add(name); }
-        Need(p.General, "כללי");
-        Need(p.Purpose, "מטרות הנוהל");
-        Need(p.Definitions, "הגדרות");
-        Need(p.Responsibility, "אחריות וסמכות");
-        Need(p.AppliesTo, "הנוהל חל על");
-        Need(p.Process, "תהליך העבודה");
-        return m;
-    }
+    private static List<string> MissingText(Procedure p) =>
+        EmptyTextFields(p.General, p.Purpose, p.Definitions, p.Responsibility, p.AppliesTo, p.Process);
+
+    /// <summary>שדות הטקסט של הנוהל שלא מולאו. כולם שדות חובה.</summary>
+    public static List<string> EmptyTextFields(string? general, string? purpose, string? definitions, string? responsibility, string? appliesTo, string? process) =>
+        new[] { ("כללי", general), ("מטרות הנוהל", purpose), ("הגדרות", definitions), ("אחריות וסמכות", responsibility), ("הנוהל חל על", appliesTo), ("תהליך העבודה", process) }
+            .Where(f => IsEmptyHtml(f.Item2)).Select(f => f.Item1).ToList();
 
     public static bool IsEmptyHtml(string? html)
     {

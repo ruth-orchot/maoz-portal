@@ -8,7 +8,7 @@
   <div class="tabs" role="tablist"><button *ngFor="let t of tabs" role="tab" [attr.aria-selected]="tab === t[0]" (click)="open(t[0])">{{t[1]}}</button></div>
 
   <section *ngIf="tab === 'content'">
-    <div class="g"><label class="f">שם הנוהל<input id="name" maxlength="100" [(ngModel)]="d.name"></label>
+    <div class="g"><label class="f">שם הנוהל <span class="req" aria-hidden="true">*</span><input id="name" maxlength="100" required [(ngModel)]="d.name"></label>
       <label class="f">מספר נוהל<input id="number" disabled [value]="p?.number ?? 'ייקבע בשמירה'"></label>
       <label class="f">אחראי נוהל<input id="manager" disabled [value]="p?.manager ?? auth.me?.fullName"></label></div>
     <h2>סוג</h2><div class="row"><label class="ck" *ngFor="let t of typeKeys"><input type="radio" name="ty" [checked]="d.type === t" (change)="d.type = t">{{types[t]}}</label></div>
@@ -17,12 +17,14 @@
       <label class="f">תוכן<select id="t2" [(ngModel)]="d.topic2Id" (ngModelChange)="topicChanged(2)"><option [ngValue]="null">ללא</option><option *ngFor="let t of options(2, d.topic1Id, d.topic2Id)" [ngValue]="t.id">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</option></select></label>
       <label class="f">תת תוכן<select id="t3" [(ngModel)]="d.topic3Id" [disabled]="!d.topic2Id"><option [ngValue]="null">ללא</option><ng-container *ngIf="d.topic2Id"><option *ngFor="let t of options(3, d.topic2Id, d.topic3Id)" [ngValue]="t.id">{{t.name}}{{t.isActive ? '' : ' (לא פעיל)'}}</option></ng-container></select></label></div>
     <div class="g"><label class="f">תחילת תוקף<input id="from" type="date" [(ngModel)]="d.effectiveDate"></label><label class="f">תאריך תפוגה<input id="to" type="date" [min]="d.effectiveDate" [(ngModel)]="d.expirationDate"></label></div>
-    <div class="g two"><div *ngFor="let f of fields"><div class="row" style="min-height:44px"><b style="font-weight:500">{{f[1]}}</b><button *ngIf="f[0] === 'definitions'" class="l" type="button" (click)="dictionary = true">הוספה ממילון ההגדרות</button></div>
+    <p class="hint">שדות המסומנים ב־<span class="req">*</span> הם שדות חובה.</p>
+    <div class="g two"><div *ngFor="let f of fields" [class.missing]="tried && isEmpty(f[0])"><div class="row" style="min-height:44px"><b style="font-weight:500">{{f[1]}} <span class="req" aria-hidden="true">*</span><span class="sr">(שדה חובה)</span></b><button *ngIf="f[0] === 'definitions'" class="l" type="button" (click)="dictionary = true">הוספה ממילון ההגדרות</button></div>
       <p-editor [(ngModel)]="d[f[0]]">
         <ng-template pTemplate="header"><span class="ql-formats"><select class="ql-header"><option value="1"></option><option value="2"></option><option selected></option></select></span>
           <span class="ql-formats"><button type="button" class="ql-bold" aria-label="מודגש"></button><button type="button" class="ql-italic" aria-label="נטוי"></button><button type="button" class="ql-underline" aria-label="קו תחתון"></button><select class="ql-color" aria-label="צבע"></select></span>
           <span class="ql-formats"><button type="button" class="ql-list" value="ordered" aria-label="רשימה ממוספרת"></button><button type="button" class="ql-list" value="bullet" aria-label="רשימה"></button><button type="button" class="ql-indent" value="+1" aria-label="הזחה"></button><button type="button" class="ql-indent" value="-1" aria-label="ביטול הזחה"></button></span>
-          <span class="ql-formats"><button type="button" class="ql-link" aria-label="קישור"></button><button type="button" class="ql-image" aria-label="תמונה"></button><button type="button" class="ql-clean" aria-label="ניקוי עיצוב"></button></span></ng-template></p-editor></div></div>
+          <span class="ql-formats"><button type="button" class="ql-link" aria-label="קישור"></button><button type="button" class="ql-image" aria-label="תמונה"></button><button type="button" class="ql-clean" aria-label="ניקוי עיצוב"></button></span></ng-template></p-editor>
+      <p class="err" *ngIf="tried && isEmpty(f[0])" role="alert">יש למלא את השדה {{f[1]}}.</p></div></div>
   </section>
 
   <p class="warn" *ngIf="!id && (tab === 'media' || tab === 'send' || tab === 'track')">{{tab === 'track' ? 'המעקב יופיע אחרי שהנוהל יישמר ויישלח.' : 'כדי להעלות קבצים או לשלוח, צריך קודם לשמור את הנוהל.'}}</p>

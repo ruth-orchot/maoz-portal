@@ -145,10 +145,12 @@ public class FlowTests : IDisposable
         var protocol = await Add(Input(ProcedureType.Protocol, 0));
         var course = await Add(Input(ProcedureType.Course));
         var expired = await Add(Input() with { ExpirationDate = new(2026, 2, 1) });
-        var draft = await Add(Input() with { Process = "" });
+        // נוהל שחסר בו טקסט לא נשמר
+        Assert.Contains("תהליך העבודה", (await Assert.ThrowsAsync<AppException>(() => Add(Input() with { Process = "<p><br></p>" }))).Message);
+        Assert.Contains("כללי", (await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(policy, Input() with { General = "" }, Admin))).Message);
         Assert.Equal([policy, protocol], (await procedures.LibraryAsync()).Select(r => r.Id).Order());
         await procedures.RequireReadAsync(policy, e);
-        foreach (var id in new[] { course, expired, draft })
+        foreach (var id in new[] { course, expired })
         {
             await Assert.ThrowsAsync<AppException>(() => procedures.RequireReadAsync(id, e));
             await Assert.ThrowsAsync<AppException>(() => procedures.LibraryItemAsync(id));

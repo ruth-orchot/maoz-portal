@@ -99,6 +99,10 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         if (string.IsNullOrWhiteSpace(i.Name) || i.Name.Trim().Length > 100) throw new AppException("יש להזין שם נוהל, עד 100 תווים.");
         if (i.ExpirationDate < i.EffectiveDate) throw new AppException("תאריך התפוגה מוקדם מתחילת התוקף.");
         if (!Enum.IsDefined(i.Type)) throw new AppException("יש לבחור סוג.");
+        // כל שדות הטקסט הם חובה. בודקים אחרי הניקוי, כדי שתוכן שיוסר בשמירה לא ייחשב כמילוי
+        var empty = Rules.EmptyTextFields(RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions),
+            RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
+        if (empty.Count > 0) throw new AppException("יש למלא את כל שדות החובה של הנוהל. חסר: " + string.Join(", ", empty) + ".");
 
         async Task Topic(int? id, int? parent, int? current, string what)
         {

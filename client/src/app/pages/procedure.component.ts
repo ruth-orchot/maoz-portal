@@ -19,7 +19,7 @@ export class ProcedureComponent {
   private api = inject(Api); private router = inject(Router); private toast = inject(Toast); auth = inject(Auth);
   id = 0; p?: Procedure; d?: ProcedureInput; private saved = '';
   topics: Topic[] = []; classes: Classification[] = []; definitions: Definition[] = [];
-  tab: Tab = 'content'; busy = false; uploading = -1; dictionary = false; dictionaryQuery = '';
+  tab: Tab = 'content'; busy = false; tried = false; uploading = -1; dictionary = false; dictionaryQuery = '';
   tracking?: Tracking[]; previous = false; confirmSend = false;
   statuses = STATUS_NAMES; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
   tabs: [Tab, string][] = [['content', 'תוכן הנוהל'], ['media', 'סרטון ונספחים'], ['quiz', 'שאלון'], ['send', 'קהל ושליחה'], ['track', 'מעקב ביצוע']];
@@ -60,7 +60,22 @@ export class ProcedureComponent {
   @HostListener('window:beforeunload', ['$event']) leave(e: BeforeUnloadEvent) { if (this.dirty) e.preventDefault(); }
 
   open(t: Tab) { this.tab = t; if (t === 'track' && this.id) this.loadTracking(); }
+  /** שדה טקסט ריק: בלי טקסט גלוי ובלי תמונה (למשל <p><br></p> שהעורך משאיר). */
+  isEmpty(f: RichField) {
+    const html = this.d?.[f] ?? '';
+    if (/<img/i.test(html)) return false;
+    return !(new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/[\s\u200B\uFEFF]/g, '');
+  }
   save() {
+    // כל שדות הטקסט הם חובה: לא שומרים, ומסמנים מה חסר
+    const missing = this.fields.filter(([f]) => this.isEmpty(f)).map(([, name]) => name);
+    if (!this.d!.name.trim()) missing.unshift('שם הנוהל');
+    if (missing.length) {
+      this.tried = true;
+      this.open('content');
+      this.toast.error('יש למלא את כל שדות החובה. חסר: ' + missing.join(', ') + '.');
+      return;
+    }
     this.busy = true;
     const body = this.clean();
     (this.id ? this.api.put<number>('procedures/' + this.id, body) : this.api.post<number>('procedures', body)).subscribe({
