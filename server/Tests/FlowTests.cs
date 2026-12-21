@@ -352,6 +352,7 @@ public class FlowTests : IDisposable
         const string webp = "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
         var id = await Add(Input() with { Process = html + $"<p><img src=\"data:image/png;base64,{png}\"></p><p><img src=\"data:image/webp;base64,{webp}\"></p>" });
         await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1);
+        await procedures.AddFileAsync(id, FileKind.Video, "הדרכה.mp4", new MemoryStream([1]), 1);
         var p = await procedures.LoadAsync(id);
         // כל שורה ממוספרת לפי הסעיף, בלי מספרי הרשימה עצמה; שורה מוזחת מקבלת תת־מספר
         Assert.Equal(["6.1", "6.2", "6.3", "6.3.1", "6.4", "6.5"], ProcedureExportHelper.SplitToNumberedLines(html, "6").Select(l => l.Number));
@@ -373,7 +374,10 @@ public class FlowTests : IDisposable
         Assert.All(doc.MainDocumentPart.ImageParts, i => Assert.Equal("image/png", i.ContentType));
         Assert.Equal(4, doc.MainDocumentPart.FontTablePart!.FontParts.Count());
         Assert.Equal((1, 1), DocumentService.PixelSize(Convert.FromBase64String(webp)));
-        Assert.Contains(doc.MainDocumentPart!.HyperlinkRelationships, h => h.Uri.AbsoluteUri == "https://files.test/" + p.Files.Single().StorageKey);
+        // גם הסרטון וגם הקובץ המצורף מופיעים כקישורים בסעיף הנספחים, והסרטון ראשון
+        foreach (var f in p.Files) Assert.Contains(doc.MainDocumentPart!.HyperlinkRelationships, h => h.Uri.AbsoluteUri == "https://files.test/" + f.StorageKey);
+        var text = doc.MainDocumentPart!.Document.InnerText;
+        Assert.True(text.IndexOf("סרטון הדרכה: הדרכה.mp4") < text.IndexOf("טופס דיווח.pdf"));
         await dispatch.SendNowAsync(id);
         using var xlsx = new XLWorkbook(new MemoryStream(DocumentService.TrackingXlsx(await procedures.TrackingAsync(id))));
         var heads = xlsx.Worksheet(1).Row(1).CellsUsed().Select(c => c.GetString()).ToList();

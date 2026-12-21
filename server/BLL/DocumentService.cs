@@ -51,8 +51,10 @@ public static class DocumentService
     ];
     private const string AttachmentsNumber = "7", AttachmentsTitle = "נספחים", LinkBlue = "#1565C0";
 
+    /// <summary>סעיף הנספחים: סרטון ההדרכה (אם יש) ראשון, ואחריו הקבצים המצורפים לפי סדר ההעלאה.</summary>
     private static List<(string Name, string? Url)> Attachments(Procedure p, Func<ProcedureFile, string?>? url) =>
-        p.Files.Where(f => f.Kind == FileKind.Attachment).Select(f => (f.FileName, ProcedureExportHelper.GetAppendixUrl(url?.Invoke(f)))).ToList();
+        p.Files.Where(f => f.Kind is FileKind.Video or FileKind.Attachment).OrderBy(f => f.Kind == FileKind.Video ? 0 : 1).ThenBy(f => f.Id)
+            .Select(f => (f.Kind == FileKind.Video ? "סרטון הדרכה: " + f.FileName : f.FileName, ProcedureExportHelper.GetAppendixUrl(url?.Invoke(f)))).ToList();
 
     public static byte[] Pdf(Procedure p, string number, Func<ProcedureFile, string?>? fileUrl = null)
     {
