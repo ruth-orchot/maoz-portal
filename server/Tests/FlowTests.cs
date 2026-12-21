@@ -351,7 +351,13 @@ public class FlowTests : IDisposable
         var id = await Add(Input() with { Process = html + $"<p><img src=\"data:image/png;base64,{png}\"></p><p><img src=\"data:image/webp;base64,{webp}\"></p>" });
         await procedures.AddFileAsync(id, FileKind.Attachment, "טופס דיווח.pdf", new MemoryStream([1]), 1);
         var p = await procedures.LoadAsync(id);
-        Assert.Equal(["3.1.1", "3.1.1.1", "3.1.2"], HtmlBlocks.Parse(html, "3.1").Where(b => b.Marker is not (null or "•")).Select(b => b.Marker!));
+        // כל שורה ממוספרת לפי הסעיף, בלי מספרי הרשימה עצמה; שורה מוזחת מקבלת תת־מספר
+        Assert.Equal(["6.1", "6.2", "6.3", "6.3.1", "6.4", "6.5"], ProcedureExportHelper.SplitToNumberedLines(html, "6").Select(l => l.Number));
+        Assert.Equal(["3.1", "3.2", "3.2.1", "3.3"], ProcedureExportHelper.SplitToNumberedLines("<p>א<br>ב</p><p><br></p><p class=\"ql-indent-2\">ג</p><p>ד</p>", "3").Select(l => l.Number));
+        Assert.Empty(ProcedureExportHelper.SplitToNumberedLines("<p><br></p><p>  </p>", "3"));
+        Assert.Equal("https://x.co/a.pdf", ProcedureExportHelper.GetAppendixUrl("https://x.co/a.pdf"));
+        Assert.Equal("https://x.co/c/%D7%98%D7%95%D7%A4%D7%A1%20%D7%90.pdf", ProcedureExportHelper.GetAppendixUrl("טופס א.pdf", "https://x.co/c/"));
+        Assert.Null(ProcedureExportHelper.GetAppendixUrl(""));
         var dir = Environment.GetEnvironmentVariable("MAOZ_DOCS") ?? folder;
         Directory.CreateDirectory(dir);
         await File.WriteAllBytesAsync(Path.Combine(dir, "t.pdf"), DocumentService.Pdf(p, "07.00.00.01", f => "https://files.test/" + f.StorageKey));

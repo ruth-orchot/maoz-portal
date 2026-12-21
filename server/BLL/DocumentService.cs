@@ -39,16 +39,20 @@ public static class DocumentService
         return ms.ToArray();
     }
 
-    /// <summary>מבנה המסמך, כמו בפורטל: כללי, מטרות, שיטה, נספחים.</summary>
-    private static IEnumerable<(string Number, string Title, (string Number, string Title, string Html)[] Items)> Sections(Procedure p) =>
+    /// <summary>שבעה סעיפים קבועים, תמיד באותו סדר ובאותו מספור. סעיפים 1 עד 6 מופיעים גם כשהם ריקים; 7 (נספחים) רק כשיש.</summary>
+    private static (string Number, string Title, string Html)[] Sections(Procedure p) =>
     [
-        ("1", "כללי", [("1.1", "כללי", p.General), ("1.2", "הגדרות", p.Definitions), ("1.3", "הנוהל חל על", p.AppliesTo), ("1.4", "אחריות וסמכות", p.Responsibility)]),
-        ("2", "מטרות", [("2.1", "מטרות הנוהל", p.Purpose)]),
-        ("3", "שיטה", [("3.1", "תהליך העבודה", p.Process)])
+        ("1", "כללי", p.General),
+        ("2", "מטרות", p.Purpose),
+        ("3", "הגדרות", p.Definitions),
+        ("4", "אחריות וסמכות", p.Responsibility),
+        ("5", "הנוהל חל על", p.AppliesTo),
+        ("6", "שיטה", p.Process)
     ];
+    private const string AttachmentsNumber = "7", AttachmentsTitle = "נספחים", LinkBlue = "#1565C0";
 
     private static List<(string Name, string? Url)> Attachments(Procedure p, Func<ProcedureFile, string?>? url) =>
-        p.Files.Where(f => f.Kind == FileKind.Attachment).Select(f => (f.FileName, url?.Invoke(f))).ToList();
+        p.Files.Where(f => f.Kind == FileKind.Attachment).Select(f => (f.FileName, ProcedureExportHelper.GetAppendixUrl(url?.Invoke(f)))).ToList();
 
     public static byte[] Pdf(Procedure p, string number, Func<ProcedureFile, string?>? fileUrl = null)
     {
@@ -65,28 +69,30 @@ public static class DocumentService
                 col.Spacing(6);
                 col.Item().Text(p.Name).FontSize(20).Bold().FontColor(Purple);
                 col.Item().PaddingBottom(8).Text($"נוהל מספר {number}  |  אחראי נוהל: {p.Manager?.FullName}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}");
-                foreach (var s in Sections(p))
+                foreach (var (num, title, html) in Sections(p))
                 {
-                    col.Item().PaddingTop(10).Text($"{s.Number}. {s.Title}").FontSize(15).Bold().FontColor(Purple);
-                    foreach (var i in s.Items)
-                    {
-                        col.Item().PaddingTop(4).Text($"{i.Number} {i.Title}").Bold();
-                        foreach (var b in HtmlBlocks.Parse(i.Html, i.Number)) PdfBlock(col, b);
-                    }
+                    var lines = ProcedureExportHelper.SplitToNumberedLines(html, num);
+                    var widths = ProcedureExportHelper.NumberWidthsByLevel(lines);
+                    void Line(ColumnDescriptor to, ProcedureExportHelper.NumberedLine line) =>
+                        PdfNumberedRow(to, line.Number + ".", line.Level, widths[line.Level],
+                            cell => cell.Column(c => { foreach (var block in HtmlBlocks.Parse(line.Html)) PdfBlock(c.Item(), block); }));
+                    // הכותרת והשורה הראשונה יחד, כדי שהכותרת לא תישאר לבד בתחתית העמוד
+                    col.Item().ShowEntire().Column(head => { head.Spacing(6); PdfSectionHeader(head, num, title); foreach (var line in lines.Take(1)) Line(head, line); });
+                    foreach (var line in lines.Skip(1)) Line(col, line);
                 }
                 var files = Attachments(p, fileUrl);
                 if (files.Count == 0) return;
-                col.Item().PaddingTop(10).Text("4. נספחים").FontSize(15).Bold().FontColor(Purple);
-                for (var n = 0; n < files.Count; n++)
+                var width = ProcedureExportHelper.NumberWidth($"{AttachmentsNumber}.{files.Count}.");
+                void File(ColumnDescriptor to, int n)
                 {
                     var (name, url) = files[n];
-                    var label = $"4.{n + 1} ";
-                    col.Item().Text(t =>
+                    PdfNumberedRow(to, $"{AttachmentsNumber}.{n + 1}.", 0, width, cell => cell.Text(t =>
                     {
-                        t.Span(label);
-                        if (url == null) t.Span(name); else t.Hyperlink(name, url).FontColor(Purple).Underline();
-                    });
+                        if (url == null) t.Span(name); else t.Hyperlink(name, url).FontColor(LinkBlue).Underline();
+                    }));
                 }
+                col.Item().ShowEntire().Column(head => { head.Spacing(6); PdfSectionHeader(head, AttachmentsNumber, AttachmentsTitle); File(head, 0); });
+                for (var n = 1; n < files.Count; n++) File(col, n);
             });
             page.Footer().PaddingTop(14).Column(f =>
             {
@@ -97,16 +103,39 @@ public static class DocumentService
         })).GeneratePdf();
     }
 
-    private static void PdfBlock(ColumnDescriptor col, HtmlBlock b)
+    /// <summary>כותרת סעיף: המספר בעמודה הימנית (בעמוד RTL העמודה הראשונה היא הימנית), והכותרת לידו.</summary>
+    private static void PdfSectionHeader(ColumnDescriptor col, string number, string title) =>
+        col.Item().PaddingTop(10).Table(t =>
+        {
+            t.ColumnsDefinition(c => { c.ConstantColumn(SectionNumberWidth); c.RelativeColumn(); });
+            t.Cell().Text(number + ".").FontSize(15).Bold().FontColor(Purple);
+            t.Cell().Text(title).FontSize(15).Bold().FontColor(Purple);
+        });
+
+    private const float SectionNumberWidth = 50;
+
+    /// <summary>
+    /// שורה ממוספרת: מספר וטקסט בשתי עמודות נפרדות, כדי שהנקודה של המספר לא תתערבב בטקסט העברי,
+    /// ושורה שנשברת תמשיך מתחת לטקסט ולא מתחת למספר. כל רמה מוזחת פנימה.
+    /// </summary>
+    private static void PdfNumberedRow(ColumnDescriptor col, string number, int level, float numberWidth, Action<IContainer> content) =>
+        col.Item().PaddingRight(ProcedureExportHelper.IndentFor(level)).Table(t =>
+        {
+            t.ColumnsDefinition(c => { c.ConstantColumn(numberWidth); c.RelativeColumn(); });
+            t.Cell().Text(number).FontSize(12);
+            content(t.Cell());
+        });
+
+    /// <summary>שורה אחת מהעורך, עם העיצוב שלה. המספור וההזחה נקבעים בשורה הממוספרת שמכילה אותה.</summary>
+    private static void PdfBlock(IContainer item, HtmlBlock b)
     {
-        var item = col.Item().PaddingRight(12 + b.Indent * 16);
         if (b.Image != null)
         {
             try { item.MaxWidth(380).MaxHeight(380).Image(QuestPDF.Infrastructure.Image.FromBinaryData(b.Image)).FitArea(); }
             catch (Exception) { /* תמונה פגומה לא מונעת את הפקת המסמך */ }
             return;
         }
-        void Body(TextDescriptor t)
+        item.Text(t =>
         {
             foreach (var r in b.Runs)
             {
@@ -117,9 +146,7 @@ public static class DocumentService
                 if (r.Strike) s.Strikethrough();
                 if (r.Color != null) s.FontColor(r.Color);
             }
-        }
-        if (b.Marker == null) item.Text(Body);
-        else item.Row(r => { r.ConstantItem(b.Marker == "•" ? 14 : 48).Text(b.Marker); r.RelativeItem().Text(Body); });
+        });
     }
 
     // ---------- Word ----------
@@ -136,23 +163,32 @@ public static class DocumentService
             main.Document = new DocumentFormat.OpenXml.Wordprocessing.Document(body);
             body.Append(Para(WRun(p.Name, 20, true, Purple)));
             body.Append(Para(WRun($"נוהל מספר {number}  |  אחראי נוהל: {p.Manager?.FullName}  |  בתוקף מ־{p.EffectiveDate:dd/MM/yyyy} עד {p.ExpirationDate:dd/MM/yyyy}", 12)));
-            foreach (var s in Sections(p))
+            foreach (var (num, title, html) in Sections(p))
             {
-                body.Append(Para(WRun($"{s.Number}. {s.Title}", 15, true, Purple)));
-                foreach (var i in s.Items)
+                body.Append(WordSectionHeader(num, title));
+                var lines = ProcedureExportHelper.SplitToNumberedLines(html, num);
+                var widths = ProcedureExportHelper.NumberWidthsByLevel(lines);
+                foreach (var line in lines)
                 {
-                    body.Append(Para(WRun($"{i.Number} {i.Title}", 12, true)));
-                    foreach (var b in HtmlBlocks.Parse(i.Html, i.Number))
-                        if ((b.Image != null ? WordImage(main, b, ++pictures) : WordBlock(main, b)) is { } block) body.Append(block);
+                    var paragraphs = HtmlBlocks.Parse(line.Html)
+                        .Select(b => b.Image != null ? WordImage(main, b, ++pictures) : WordBlock(main, b))
+                        .OfType<Paragraph>().ToList();
+                    WordNumbered(body, line.Number + ".", line.Level, widths[line.Level], paragraphs);
                 }
+                body.Append(Para()); // רווח אחרי הסעיף
             }
             var files = Attachments(p, fileUrl);
-            if (files.Count > 0) body.Append(Para(WRun("4. נספחים", 15, true, Purple)));
-            for (var n = 0; n < files.Count; n++)
+            if (files.Count > 0)
             {
-                var (name, url) = files[n];
-                body.Append(Para(WRun($"4.{n + 1} ", 12), url == null ? WRun(name, 12)
-                    : new DocumentFormat.OpenXml.Wordprocessing.Hyperlink(WRun(name, 12, color: Purple, underline: true)) { Id = main.AddHyperlinkRelationship(new Uri(url), true).Id }));
+                body.Append(WordSectionHeader(AttachmentsNumber, AttachmentsTitle));
+                var width = ProcedureExportHelper.NumberWidth($"{AttachmentsNumber}.{files.Count}.");
+                for (var n = 0; n < files.Count; n++)
+                {
+                    var (name, url) = files[n];
+                    OpenXmlElement link = url == null ? WRun(name, 12)
+                        : new DocumentFormat.OpenXml.Wordprocessing.Hyperlink(WRun(name, 12, color: LinkBlue, underline: true)) { Id = main.AddHyperlinkRelationship(new Uri(url), true).Id };
+                    WordNumbered(body, $"{AttachmentsNumber}.{n + 1}.", 0, width, [Para(link)]);
+                }
             }
 
             var head = main.AddNewPart<HeaderPart>();
@@ -174,11 +210,44 @@ public static class DocumentService
         return ms.ToArray();
     }
 
+    /// <summary>כותרת סעיף: המספר, טאב והכותרת, בהזחה תלויה כדי שהכותרות יתחילו באותו קו.</summary>
+    private static Paragraph WordSectionHeader(string number, string title)
+    {
+        var width = (int)(SectionNumberWidth * 20); // נקודות ל־twips. בפסקת RTL, Left של Word הוא צד ההתחלה (הימני)
+        var p = Para(WRun(number + ".", 15, true, Purple), new Run(new TabChar()), WRun(title, 15, true, Purple));
+        p.ParagraphProperties!.SpacingBetweenLines = new SpacingBetweenLines { Before = "200", After = "100" };
+        p.ParagraphProperties.Indentation = new Indentation { Left = width.ToString(), Hanging = width.ToString() };
+        p.ParagraphProperties.KeepNext = new KeepNext(); // כותרת לא נשארת לבד בתחתית העמוד
+        return p;
+    }
+
+    /// <summary>
+    /// שורה ממוספרת: פסקה RTL שמתחילה במספר ואחריו טאב, עם הזחה תלויה, כך ששורה שנשברת ממשיכה מתחת לטקסט.
+    /// אם בשורה כמה פסקאות (למשל טקסט ותמונה), רק הראשונה מקבלת מספר, והשאר באותה הזחה.
+    /// </summary>
+    private static void WordNumbered(Body body, string number, int level, float numberWidth, List<Paragraph> paragraphs)
+    {
+        if (paragraphs.Count == 0) paragraphs.Add(Para());
+        var hanging = (int)(numberWidth * 20);
+        var start = (int)(ProcedureExportHelper.IndentFor(level) * 20) + hanging;
+        for (var i = 0; i < paragraphs.Count; i++)
+        {
+            var p = paragraphs[i];
+            p.ParagraphProperties!.Indentation = i == 0
+                ? new Indentation { Left = start.ToString(), Hanging = hanging.ToString() }
+                : new Indentation { Left = start.ToString() };
+            if (i == 0)
+            {
+                p.InsertAfter(new Run(new TabChar()), p.ParagraphProperties);
+                p.InsertAfter(WRun(number, 12), p.ParagraphProperties); // המספר לפני הטאב
+            }
+            body.Append(p);
+        }
+    }
+
     private static Paragraph WordBlock(MainDocumentPart main, HtmlBlock b)
     {
         var p = Para();
-        p.ParagraphProperties!.Indentation = new Indentation { Left = (240 + b.Indent * 320).ToString() };
-        if (b.Marker != null) p.Append(WRun(b.Marker + " ", b.Size));
         foreach (var r in b.Runs)
         {
             var run = WRun(r.Text, b.Size, r.Bold, r.Color, r.Italic, r.Underline, r.Strike);
@@ -201,9 +270,7 @@ public static class DocumentService
             double pt = 0.75, scale = Math.Min(1, 380 / Math.Max(w * pt, h * pt));
             var part = main.AddImagePart(type);
             part.FeedData(new MemoryStream(data));
-            var p = Para(Picture(main.GetIdOfPart(part), id, Math.Max(1, (int)(w * pt * scale)), Math.Max(1, (int)(h * pt * scale))));
-            p.ParagraphProperties!.Indentation = new Indentation { Left = (240 + b.Indent * 320).ToString() };
-            return p;
+            return Para(Picture(main.GetIdOfPart(part), id, Math.Max(1, (int)(w * pt * scale)), Math.Max(1, (int)(h * pt * scale))));
         }
         catch (Exception) { return null; }
     }
