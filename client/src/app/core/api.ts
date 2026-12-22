@@ -11,7 +11,8 @@ export interface UserHistory { procedure: string; cycle: number; sentAt: string;
 export interface ImportRow { row: number; fullName: string; email: string; department: string; isNew: string; error?: string; }
 export interface ImportResult { added: number; assigned: number; rejected: ImportRow[]; }
 export interface Named { id: number; name: string; }
-export interface Topic extends Named { isActive: boolean; parentId?: number; level: number; code: string; }
+/** isGeneral: מחלקת "כללי", שנוהל שלה מיועד כברירת מחדל לכל המחלקות. */
+export interface Topic extends Named { isActive: boolean; isGeneral: boolean; parentId?: number; level: number; code: string; }
 /** מחלקה בקהל היעד. userIds ריק (null) פירושו כל עובדי המחלקה. */
 export interface AudienceInput { departmentId: number; userIds: number[] | null; }
 export interface Employee { id: number; fullName: string; departmentId?: number; isActive: boolean; }
@@ -22,7 +23,7 @@ export interface FileInfo { id: number; kind: 'Video' | 'Attachment'; fileName: 
 export interface ProcedureInput {
   name: string; topic1Id: number; topic2Id: number | null; topic3Id: number | null; effectiveDate: string; expirationDate: string;
   general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string;
-  type: ProcedureType; audience: AudienceInput[]; questions: Question[];
+  type: ProcedureType; audience: AudienceInput[]; questions: Question[]; videoSummary: string;
 }
 export interface ProcedureRow {
   id: number; number: string; name: string; department: string; manager: string; type: ProcedureType; audience: string[]; audienceIds: number[];
@@ -39,7 +40,7 @@ export interface Tracking {
 }
 export interface TrainingRow { id: number; name: string; type: ProcedureType; hasVideo: boolean; questionCount: number; sentAt: string; status: Status; correctAnswers?: number; totalQuestions?: number; completedAt?: string; renewalDate?: string; }
 export interface Training extends ProcedureText {
-  id: number; procedureId: number; name: string; number: string; status: Status; videoWatched: boolean; learned: boolean; questionCount: number; requiredCorrect: number;
+  id: number; procedureId: number; name: string; number: string; status: Status; videoWatched: boolean; learned: boolean; questionCount: number; requiredCorrect: number; videoSummary: string;
   files: FileInfo[];
 }
 export interface QuizQuestion { id: number; text: string; options: { id: number; text: string }[]; }
@@ -47,9 +48,16 @@ export interface QuizResult { correct: number; total: number; percent: number; p
 
 export const TYPE_NAMES: Record<ProcedureType, string> = { NewEmployee: 'הדרכה לעובד חדש', Course: 'לומדה', Policy: 'נוהל', Protocol: 'פרוטוקול' };
 export const STATUS_NAMES: Record<Status, string> = { Open: 'טרם הושלם', Failed: 'לא עבר, לומד מחדש', Passed: 'עבר', Superseded: 'לא הושלם, הוחלף' };
+/** מי שהשלים בלי שאלון אישר קריאה בלבד. */
+export const statusName = (r: { status: Status; correctAnswers?: number | null }) => r.status === 'Passed' && r.correctAnswers == null ? 'הקריאה אושרה' : STATUS_NAMES[r.status];
+/** הדרכה לעובד חדש ולומדה מחייבות שאלון. בנוהל ובפרוטוקול הוא לא חובה. */
+export const requiresQuiz = (t: ProcedureType) => t === 'NewEmployee' || t === 'Course';
+/** בלי טקסט גלוי ובלי תמונה (למשל <p><br></p> שהעורך משאיר). */
+export const isEmptyHtml = (html?: string | null) => !/<img/i.test(html ?? '')
+  && !(new DOMParser().parseFromString(html ?? '', 'text/html').body.textContent ?? '').replace(/[\s\u200B\uFEFF]/g, '');
 export const PASS_PERCENT = 80;
 export const textSections = (t: ProcedureText) => [['כללי', t.general], ['מטרות הנוהל', t.purpose], ['הגדרות', t.definitions], ['אחריות וסמכות', t.responsibility], ['הנוהל חל על', t.appliesTo], ['תהליך העבודה', t.process]]
-  .map(([title, html]) => ({ title, html }));
+  .filter(([, html]) => !isEmptyHtml(html)).map(([title, html]) => ({ title, html }));
 
 @Injectable({ providedIn: 'root' })
 export class Api {

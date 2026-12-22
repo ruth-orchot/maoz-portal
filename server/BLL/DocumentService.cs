@@ -387,7 +387,7 @@ public static class DocumentService
         for (var i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
-            XLCellValue[] v = [r.FullName, r.Email, r.Department, r.Cycle == 0 ? "" : r.Cycle, r.SentAt, StatusText(r.Status), r.CorrectAnswers, r.TotalQuestions,
+            XLCellValue[] v = [r.FullName, r.Email, r.Department, r.Cycle == 0 ? "" : r.Cycle, r.SentAt, r.Status == AssignmentStatus.Passed && r.CorrectAnswers == null ? "הקריאה אושרה" : StatusText(r.Status), r.CorrectAnswers, r.TotalQuestions,
                 r.CorrectAnswers is int k ? Rules.Percent(k, r.TotalQuestions ?? 0) : Blank.Value, r.Attempts, r.CompletedAt,
                 r.RenewalDate is { } d ? d.ToDateTime(TimeOnly.MinValue) : Blank.Value, r.ReminderCount, r.LastReminderAt, r.MailFailed ? "כן" : ""];
             for (var c = 0; c < v.Length; c++) s.Cell(i + 2, c + 1).Value = v[c];

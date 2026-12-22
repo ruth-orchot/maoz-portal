@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace BLL;
 
-/// <summary>הצד של העובד: לימוד ואז שאלון. כישלון מחזיר ללימוד.</summary>
+/// <summary>הצד של העובד: לימוד ואז שאלון, או אישור קריאה כשאין שאלון. כישלון מחזיר ללימוד.</summary>
 public class TrainingService(MaozDbContext db, Clock clock, DispatchService dispatch)
 {
     public async Task<List<TrainingRow>> ListAsync(int userId)
@@ -29,7 +29,7 @@ public class TrainingService(MaozDbContext db, Clock clock, DispatchService disp
         var topics = await db.Topics.ToDictionaryAsync(t => t.Id);
         var n = p.Questions.Count;
         return new(a.Id, p.Id, p.Name, Rules.Number(p, topics), a.Status, a.VideoWatchedAt != null, a.LearnedAt != null, n,
-            (int)Math.Ceiling(n * Rules.PassPercent / 100.0), p.General, p.Purpose, p.Definitions, p.Responsibility, p.AppliesTo, p.Process,
+            (int)Math.Ceiling(n * Rules.PassPercent / 100.0), p.VideoSummary, p.General, p.Purpose, p.Definitions, p.Responsibility, p.AppliesTo, p.Process,
             p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList());
     }
 
@@ -43,9 +43,22 @@ public class TrainingService(MaozDbContext db, Clock clock, DispatchService disp
     public async Task LearnedAsync(int id, int userId)
     {
         var a = await LoadOpenAsync(id, userId);
-        if (a.VideoWatchedAt == null && a.Procedure!.Files.Any(f => f.Kind == FileKind.Video))
-            throw new AppException("צריך לצפות בסרטון עד סופו לפני השאלון.");
+        RequireWatched(a);
         a.LearnedAt ??= clock.Now;
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>נוהל או פרוטוקול בלי שאלון: אישור הקריאה משלים אותו.</summary>
+    public async Task ConfirmReadAsync(int id, int userId)
+    {
+        var a = await LoadOpenAsync(id, userId);
+        if (a.Procedure!.Questions.Count > 0 || Rules.RequiresQuiz(a.Procedure.Type)) throw new AppException("כדי להשלים צריך לענות על שאלון. יש לפתוח את העמוד מחדש.", 409);
+        RequireWatched(a);
+        a.LearnedAt ??= clock.Now;
+        a.CompletedAt = clock.Now;
+        a.Status = AssignmentStatus.Passed;
+        // אם נכשל בשאלון שנמחק מאז, התוצאה הישנה אינה רלוונטית
+        (a.CorrectAnswers, a.TotalQuestions) = (null, null);
         await db.SaveChangesAsync();
     }
 
@@ -78,6 +91,11 @@ public class TrainingService(MaozDbContext db, Clock clock, DispatchService disp
         await db.SaveChangesAsync();
         if (passed && a.Procedure.Type == ProcedureType.NewEmployee) await dispatch.FinishOnboardingAsync(userId);
         return new(correct, qs.Count, Rules.Percent(correct, qs.Count), passed);
+    }
+
+    private static void RequireWatched(Assignment a)
+    {
+        if (a.VideoWatchedAt == null && a.Procedure!.Files.Any(f => f.Kind == FileKind.Video)) throw new AppException("צריך לצפות בסרטון עד סופו לפני שממשיכים.");
     }
 
     private static void RequireLearned(Assignment a)

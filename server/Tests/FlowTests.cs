@@ -104,6 +104,91 @@ public class FlowTests : IDisposable
         Assert.Equal(2, await dispatch.SendNowAsync(id)); // h2 והעובד החדש, שלא קיבל בקליטה
     }
 
+    [Fact]
+    public async Task General_department_means_all_departments()
+    {
+        var general = new Topic { Name = "כללי", Code = "00", Level = 1, IsGeneral = true };
+        db.Add(general); db.SaveChanges();
+        Topic a = new() { Name = "א", Code = "01", Level = 2, ParentId = office.Id }, b = new() { Name = "ב", Code = "01", Level = 2, ParentId = hospice.Id };
+        db.AddRange(a, b); db.SaveChanges();
+        var sub = new Topic { Name = "ג", Code = "01", Level = 3, ParentId = b.Id };
+        db.Add(sub); db.SaveChanges();
+        Employee("h", hospice); var o = Employee("o", office);
+
+        // תכנים של מחלקות שונות עם אותו מספר לא מייצרים מספר נוהל כפול
+        var i = Input() with { Topic1Id = general.Id };
+        var first = await Add(i with { Topic2Id = a.Id });
+        var second = await Add(i with { Topic2Id = b.Id });
+        Assert.Equal("00.01.00.01", (await procedures.GetAsync(first)).Number);
+        Assert.Equal("00.01.00.02", (await procedures.GetAsync(second)).Number);
+        await Add(i with { Topic2Id = b.Id, Topic3Id = sub.Id });
+        Assert.Equal(3, await dispatch.SendNowAsync(first));
+
+        // אפשר לצמצם נוהל כללי למחלקה, או לעובדים מסוימים
+        await procedures.SaveAsync(second, i with { Topic2Id = b.Id, Audience = [new(hospice.Id, null)] }, Admin);
+        Assert.Equal(1, await dispatch.SendNowAsync(second));
+        var some = await Add(i with { Audience = [new(office.Id, [o.Id])] });
+        Assert.Equal(1, await dispatch.SendNowAsync(some));
+        Assert.Equal(o.Id, (await db.Assignments.SingleAsync(x => x.ProcedureId == some)).UserId);
+
+        // תת תוכן חייב להתאים לתוכן, ובמחלקה רגילה התוכן חייב להיות שלה
+        await Assert.ThrowsAsync<AppException>(() => Add(i with { Topic2Id = a.Id, Topic3Id = sub.Id }));
+        await Assert.ThrowsAsync<AppException>(() => Add(i with { Topic2Id = sub.Id }));
+        await Assert.ThrowsAsync<AppException>(() => Add(i with { Topic1Id = office.Id, Topic2Id = b.Id }));
+
+        // לא משייכים עובדים למחלקת כללי, ואי אפשר להשבית אותה
+        await Assert.ThrowsAsync<AppException>(() => users.SaveAsync(null, new("ע", "n@x.co", general.Id, false, false, true, false), Admin));
+        await Assert.ThrowsAsync<AppException>(() => new LookupService(db).SaveTopicAsync(general.Id, new("כללי", "00", null, false)));
+    }
+
+    [Fact]
+    public async Task Policy_without_quiz_is_completed_by_confirming_reading()
+    {
+        var i = Input(questions: 0) with { Definitions = "<p><br></p>", VideoSummary = " סיכום " };
+        var id = await Add(i);
+        Assert.Empty((await procedures.GetAsync(id)).Missing);
+        await procedures.AddFileAsync(id, FileKind.Video, "v.mp4", new MemoryStream([1]), 1);
+        Assert.Equal(1, await dispatch.SendNowAsync(id));
+        Assert.Contains("לאשר את הקריאה", (await db.OutgoingMails.SingleAsync()).Body);
+        var a = await db.Assignments.SingleAsync();
+        Assert.Equal("סיכום", (await training.GetAsync(a.Id, a.UserId)).VideoSummary);
+        await Assert.ThrowsAsync<AppException>(() => training.ConfirmReadAsync(a.Id, a.UserId)); // הסרטון עוד לא נצפה
+        await dispatch.RemindNowAsync(id);
+        Assert.DoesNotContain("השאלון", (await db.OutgoingMails.OrderBy(m => m.Id).LastAsync()).Body);
+
+        // כל עוד יש עובדים שלא השלימו, אי אפשר להפוך ללומדה בלי שאלון
+        await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, i with { Type = ProcedureType.Course }, Admin));
+        await training.VideoWatchedAsync(a.Id, a.UserId);
+        await training.ConfirmReadAsync(a.Id, a.UserId);
+        Assert.Equal((AssignmentStatus.Passed, null, clock.Now), (a.Status, a.CorrectAnswers, a.CompletedAt!.Value));
+        Assert.NotNull((await training.ListAsync(a.UserId)).Single().RenewalDate);
+
+        // אחרי שנשלח ידנית, גם עובד חדש מקבל אותו בקליטה
+        Assert.Equal(1, (await users.SaveAsync(null, new("חדש", "n@x.co", office.Id, true, false, true, false), Admin)).Assigned);
+    }
+
+    [Theory]
+    [InlineData(ProcedureType.Course), InlineData(ProcedureType.NewEmployee)]
+    public async Task Trainings_and_courses_require_a_quiz(ProcedureType type)
+    {
+        var id = await Add(Input(type, 0));
+        Assert.Equal(["שאלון"], (await procedures.GetAsync(id)).Missing);
+        await Assert.ThrowsAsync<AppException>(() => dispatch.SendNowAsync(id));
+    }
+
+    [Fact]
+    public async Task Reading_cannot_be_confirmed_instead_of_answering_a_quiz()
+    {
+        await dispatch.SendNowAsync(await Add(Input()));
+        var a = await db.Assignments.SingleAsync();
+        await Assert.ThrowsAsync<AppException>(() => training.ConfirmReadAsync(a.Id, a.UserId));
+        // נכשל בשאלון, והשאלון הוסר: נשאר רק לאשר קריאה
+        await Answer(a, 1);
+        await procedures.SaveAsync(a.ProcedureId, Input(questions: 0), Admin);
+        await training.ConfirmReadAsync(a.Id, a.UserId);
+        Assert.Equal((AssignmentStatus.Passed, null), (a.Status, a.CorrectAnswers));
+    }
+
     private async Task<int> On(DateTime day) { clock.Value = day; return await dispatch.RunScheduledAsync(); }
 
     [Fact]

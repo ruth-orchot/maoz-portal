@@ -18,11 +18,13 @@ public class MailQueue(MaozDbContext db, Clock clock, IOptions<AppOptions> app)
     /// <param name="previous">מתי העובד השלים את הסבב הקודם. ריק בפעם הראשונה.</param>
     public void Training(Assignment a, User u, Procedure p, DateTime? previous) => Add(u.Email, (previous == null ? "הדרכה חדשה: " : "חידוש שנתי: ") + p.Name, $"שלום {H(u.FullName)},",
         (previous is DateTime d ? $"ההדרכה \"{H(p.Name)}\", שהשלמת בתאריך {d:dd/MM/yyyy}, נפתחה לך לחידוש שנתי. יש להשלים אותה עד {d.AddYears(1):dd/MM/yyyy}." : $"נשלחה אליך ההדרכה \"{H(p.Name)}\".") +
-        $" יש ללמוד את הנוהל ולענות על {p.Questions.Count} שאלות. ציון עובר: {Rules.PassPercent}.",
+        (p.Questions.Count == 0 ? " יש לקרוא את הנוהל ולאשר את הקריאה." : $" יש ללמוד את הנוהל ולענות על {p.Questions.Count} שאלות. ציון עובר: {Rules.PassPercent}."),
         "כניסה להדרכה", "/training/" + a.Id, a.Id);
 
+    /// <summary>דורש שהשאלות של הנוהל נטענו.</summary>
     public void Reminder(Assignment a, User u, Procedure p) => Add(u.Email, $"תזכורת: ההדרכה \"{p.Name}\" עדיין מחכה לך", $"שלום {H(u.FullName)},",
-        $"ההדרכה \"{H(p.Name)}\", שנשלחה אליך בתאריך {a.SentAt:dd/MM/yyyy}, טרם הושלמה. יש ללמוד את הנוהל ולענות על השאלון. ציון עובר: {Rules.PassPercent}.",
+        $"ההדרכה \"{H(p.Name)}\", שנשלחה אליך בתאריך {a.SentAt:dd/MM/yyyy}, טרם הושלמה. " +
+        (p.Questions.Count == 0 ? "יש לקרוא את הנוהל ולאשר את הקריאה." : $"יש ללמוד את הנוהל ולענות על השאלון. ציון עובר: {Rules.PassPercent}."),
         "כניסה להדרכה", "/training/" + a.Id, a.Id);
 
     public void Invitation(User u, string token) => Add(u.Email, "הזמנה לפורטל הנהלים של מעוז", $"שלום {H(u.FullName)},",

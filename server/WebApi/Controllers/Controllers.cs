@@ -51,7 +51,7 @@ public class UsersController(UserService users, MaozDbContext db) : BaseControll
     public async Task<List<ImportRow>> Preview(IFormFile file) { await using var s = file.OpenReadStream(); return await users.PreviewAsync(s); }
     [HttpPost("import")] public Task<ImportResult> Import(ImportInput i) => users.ImportAsync(i);
     [HttpGet("import/template")]
-    public async Task<IActionResult> Template() => File(UserService.Template(await db.Topics.Where(t => t.ParentId == null && t.IsActive).OrderBy(t => t.Code).Select(t => t.Name).ToListAsync()), Xlsx, "קליטת עובדים.xlsx");
+    public async Task<IActionResult> Template() => File(UserService.Template(await db.Topics.Where(t => t.ParentId == null && t.IsActive && !t.IsGeneral).OrderBy(t => t.Code).Select(t => t.Name).ToListAsync()), Xlsx, "קליטת עובדים.xlsx");
 }
 
 [Route("api/lookups"), Authorize(Roles.Manager)]
@@ -140,6 +140,7 @@ public class TrainingsController(TrainingService trainings) : BaseController
     [HttpGet("{id:int}")] public Task<TrainingDto> Get(int id) => trainings.GetAsync(id, Me.Id);
     [HttpPost("{id:int}/video-watched")] public Task VideoWatched(int id) => trainings.VideoWatchedAsync(id, Me.Id);
     [HttpPost("{id:int}/learned")] public Task Learned(int id) => trainings.LearnedAsync(id, Me.Id);
+    [HttpPost("{id:int}/confirm")] public Task Confirm(int id) => trainings.ConfirmReadAsync(id, Me.Id);
     [HttpGet("{id:int}/quiz")] public Task<List<QuizQuestionDto>> Quiz(int id) => trainings.QuizAsync(id, Me.Id);
     [HttpPost("{id:int}/quiz")] public Task<QuizResult> Submit(int id, List<QuizAnswer> answers) => trainings.SubmitAsync(id, Me.Id, answers);
 }

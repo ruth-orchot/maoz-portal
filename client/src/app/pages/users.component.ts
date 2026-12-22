@@ -1,19 +1,21 @@
 import { HttpEventType } from '@angular/common/http';
 import { Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Api, ImportResult, ImportRow, STATUS_NAMES, Topic, User, UserHistory, UserInput } from '../core/api';
+import { Api, ImportResult, ImportRow, statusName, Topic, User, UserHistory, UserInput } from '../core/api';
 import { Toast, UI } from '../core/ui';
 
 @Component({ standalone: true, imports: [UI, FormsModule], templateUrl: './users.component.html' })
 export class UsersComponent {
   private api = inject(Api); private toast = inject(Toast);
-  users?: User[]; departments: Topic[] = []; statuses = STATUS_NAMES;
+  users?: User[]; departments: Topic[] = []; statusName = statusName;
   q = ''; cls = 0; state = ''; page = 0; readonly size = 50; busy = false;
   form?: UserInput; editing?: User; history?: { user: User; rows: UserHistory[] };
   importing = false; preview?: ImportRow[]; invite = true;
 
   constructor() { this.load(); this.api.get<Topic[]>('lookups/topics').subscribe(t => this.departments = t.filter(x => x.level === 1)); }
   load() { this.api.get<User[]>('users').subscribe(u => this.users = u); }
+  /** במחלקת כללי אין עובדים, אלא אם שויכו אליה לפני שהפכה למחלקה של כולם. */
+  get filterDepartments() { return this.departments.filter(c => !c.isGeneral || this.users?.some(u => u.departmentId === c.id)); }
   get list() {
     const q = this.q.trim().toLowerCase();
     return (this.users ?? []).filter(u => (!q || u.fullName.toLowerCase().includes(q) || u.email.includes(q)) && (!this.cls || u.departmentId === this.cls)

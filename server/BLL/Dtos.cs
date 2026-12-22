@@ -31,7 +31,7 @@ public record EmployeeOption(int Id, string FullName, int? DepartmentId, bool Is
 
 public record ProcedureInput(string Name, int Topic1Id, int? Topic2Id, int? Topic3Id, DateOnly EffectiveDate, DateOnly ExpirationDate,
     string General, string Purpose, string Definitions, string Responsibility, string AppliesTo, string Process,
-    ProcedureType Type, List<AudienceInput> Audience, List<QuestionDto> Questions);
+    ProcedureType Type, List<AudienceInput> Audience, List<QuestionDto> Questions, string? VideoSummary = null);
 
 public record ProcedureRow(int Id, string Number, string Name, string Department, string Manager, ProcedureType Type, List<string> Audience, List<int> AudienceIds,
     DateTime? LastSentAt, bool HasVideo, int QuestionCount,
@@ -50,7 +50,7 @@ public record TrackingRow(int AssignmentId, string FullName, string Email, strin
 
 public record TrainingRow(int Id, string Name, ProcedureType Type, bool HasVideo, int QuestionCount, DateTime SentAt, AssignmentStatus Status,
     int? CorrectAnswers, int? TotalQuestions, DateTime? CompletedAt, DateOnly? RenewalDate);
-public record TrainingDto(int Id, int ProcedureId, string Name, string Number, AssignmentStatus Status, bool VideoWatched, bool Learned, int QuestionCount, int RequiredCorrect,
+public record TrainingDto(int Id, int ProcedureId, string Name, string Number, AssignmentStatus Status, bool VideoWatched, bool Learned, int QuestionCount, int RequiredCorrect, string VideoSummary,
     string General, string Purpose, string Definitions, string Responsibility, string AppliesTo, string Process, List<FileDto> Files);
 public record QuizOptionDto(int Id, string Text);
 public record QuizQuestionDto(int Id, string Text, List<QuizOptionDto> Options);

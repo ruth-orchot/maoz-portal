@@ -26,7 +26,7 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
         if (!ValidEmail(email)) throw new AppException("כתובת המייל אינה תקינה.");
         if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id)) throw new AppException("כבר קיים עובד עם המייל הזה.");
         var u = id == null ? new User { CreatedAt = clock.Now } : await db.Users.FindAsync(id.Value) ?? throw AppException.NotFound("העובד");
-        if (!await db.Topics.AnyAsync(t => t.Id == i.DepartmentId && t.ParentId == null && (t.IsActive || t.Id == u.DepartmentId))) throw new AppException("יש לבחור מחלקה פעילה.");
+        if (!await db.Topics.AnyAsync(t => t.Id == i.DepartmentId && t.ParentId == null && (t.IsActive && !t.IsGeneral || t.Id == u.DepartmentId))) throw new AppException("יש לבחור מחלקה פעילה.");
         if (id == me.Id && (!i.IsManager || !i.IsActive)) throw new AppException("אי אפשר להסיר מעצמך את הרשאת הניהול או להשבית את עצמך.");
 
         var assignNow = i.IsNewEmployee && i.IsActive && (id == null || !u.IsNewEmployee || !u.IsActive || u.DepartmentId != i.DepartmentId);
@@ -121,9 +121,9 @@ public class UserService(MaozDbContext db, Clock clock, AuthService auth, Dispat
         }).ToList();
     }
 
-    /// <summary>מחלקות פעילות לפי שם. אם שתי מחלקות באותו שם, נבחרת הראשונה.</summary>
+    /// <summary>מחלקות פעילות לפי שם, בלי מחלקת כללי שאין בה עובדים. אם שתי מחלקות באותו שם, נבחרת הראשונה.</summary>
     private async Task<Dictionary<string, int>> ActiveDepartmentsAsync() =>
-        (await db.Topics.Where(t => t.ParentId == null && t.IsActive).OrderBy(t => t.Id).ToListAsync())
+        (await db.Topics.Where(t => t.ParentId == null && t.IsActive && !t.IsGeneral).OrderBy(t => t.Id).ToListAsync())
             .GroupBy(t => t.Name.Trim()).ToDictionary(g => g.Key, g => g.First().Id);
 
     private static bool ValidEmail(string e) => e.Length is > 0 and <= 200 && MailAddress.TryCreate(e, out var a) && a.Address == e && a.Host.Contains('.');

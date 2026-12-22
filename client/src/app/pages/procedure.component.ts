@@ -4,7 +4,7 @@ import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, CanDeactivateFn, Router } from '@angular/router';
 import { EditorModule } from 'primeng/editor';
 import { forkJoin, of, switchMap } from 'rxjs';
-import { Api, AudienceInput, Definition, Employee, FileInfo, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, STATUS_NAMES, Topic, Tracking, TYPE_NAMES } from '../core/api';
+import { Api, AudienceInput, Definition, Employee, FileInfo, isEmptyHtml, PASS_PERCENT, Procedure, ProcedureInput, ProcedureType, Question, requiresQuiz, statusName, Topic, Tracking, TYPE_NAMES } from '../core/api';
 import { Auth } from '../core/auth';
 import { Toast, UI } from '../core/ui';
 
@@ -21,7 +21,7 @@ export class ProcedureComponent {
   topics: Topic[] = []; employees: Employee[] = []; definitions: Definition[] = [];
   tab: Tab = 'content'; busy = false; tried = false; uploading = -1; dictionary = false; dictionaryQuery = '';
   tracking?: Tracking[]; previous = false; confirmSend = false;
-  statuses = STATUS_NAMES; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
+  statusName = statusName; types = TYPE_NAMES; typeKeys = Object.keys(TYPE_NAMES) as ProcedureType[];
   tabs: [Tab, string][] = [['content', 'תוכן הנוהל'], ['media', 'סרטון ונספחים'], ['quiz', 'שאלון'], ['send', 'קהל ושליחה'], ['track', 'מעקב ביצוע']];
   fields: [RichField, string][] = [['general', 'כללי'], ['purpose', 'מטרות הנוהל'], ['definitions', 'הגדרות'], ['responsibility', 'אחריות וסמכות (שם ותפקיד בארגון)'], ['appliesTo', 'הנוהל חל על'], ['process', 'תהליך העבודה']];
 
@@ -48,7 +48,7 @@ export class ProcedureComponent {
     this.d = {
       name: '', topic1Id: 0, topic2Id: null, topic3Id: null,
       effectiveDate: iso(now), expirationDate: iso(new Date(now.getFullYear() + 2, now.getMonth(), now.getDate())),
-      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audience: [], questions: []
+      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audience: [], questions: [], videoSummary: ''
     };
     this.saved = this.snapshot();
   }
@@ -60,15 +60,12 @@ export class ProcedureComponent {
   @HostListener('window:beforeunload', ['$event']) leave(e: BeforeUnloadEvent) { if (this.dirty) e.preventDefault(); }
 
   open(t: Tab) { this.tab = t; if (t === 'track' && this.id) this.loadTracking(); }
-  /** שדה טקסט ריק: בלי טקסט גלוי ובלי תמונה (למשל <p><br></p> שהעורך משאיר). */
-  isEmpty(f: RichField) {
-    const html = this.d?.[f] ?? '';
-    if (/<img/i.test(html)) return false;
-    return !(new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/[\s\u200B\uFEFF]/g, '');
-  }
+  /** כל שדות הטקסט הם חובה, חוץ מהגדרות. */
+  isRequired(f: RichField) { return f !== 'definitions'; }
+  isMissing(f: RichField) { return this.isRequired(f) && isEmptyHtml(this.d?.[f]); }
   save() {
-    // כל שדות הטקסט הם חובה: לא שומרים, ומסמנים מה חסר
-    const missing = this.fields.filter(([f]) => this.isEmpty(f)).map(([, name]) => name);
+    // חסר שדה חובה: לא שומרים, ומסמנים מה חסר
+    const missing = this.fields.filter(([f]) => this.isMissing(f)).map(([, name]) => name);
     if (!this.d!.name.trim()) missing.unshift('שם הנוהל');
     if (missing.length) {
       this.tried = true;
@@ -96,10 +93,22 @@ export class ProcedureComponent {
   private refresh() { this.api.get<Procedure>('procedures/' + this.id).subscribe({ next: p => { this.set(p); this.busy = false; }, error: () => this.busy = false }); }
 
   // ---------- תוכן ----------
+  get isGeneral() { return !!this.topics.find(t => t.id === this.d?.topic1Id)?.isGeneral; }
+  /** בנוהל כללי: התכנים של כל המחלקות, מקובצים לפי מחלקה. */
+  get contents() {
+    const current = this.d!.topic2Id;
+    return this.departments.map(t => ({ id: t.id, name: t.name, items: this.options(2, t.id, current) })).filter(g => g.items.length);
+  }
+  byId(_: number, x: { id: number }) { return x.id; }
   options(level: number, parent: number | null, current: number | null) {
     return this.topics.filter(t => t.level === level && (t.parentId ?? null) === parent && (t.isActive || t.id === current));
   }
-  topicChanged(level: number) { if (level === 1) this.d!.topic2Id = null; this.d!.topic3Id = null; }
+  topicChanged(level: number) {
+    if (level === 1) this.d!.topic2Id = null;
+    this.d!.topic3Id = null;
+    // בחירה בכללי היא כמו בחירת כל המחלקות. אחריה אפשר לצמצם בלשונית "קהל ושליחה"
+    if (level === 1 && this.isGeneral) this.d!.audience = [];
+  }
   get foundDefinitions() { const q = this.dictionaryQuery.trim(); return this.definitions.filter(x => !q || x.term.includes(q) || x.text.includes(q)); }
   addDefinition(x: Definition) {
     const doc = new DOMParser().parseFromString(this.d!.definitions ?? '', 'text/html');
@@ -136,6 +145,7 @@ export class ProcedureComponent {
   }
 
   // ---------- שאלון ----------
+  get quizRequired() { return requiresQuiz(this.d!.type); }
   get required() { return Math.ceil(this.d!.questions.length * PASS_PERCENT / 100); }
   addQuestion() { this.d!.questions.push({ text: '', options: [0, 1, 2, 3].map(i => ({ text: '', isCorrect: i === 0 })) }); }
   mark(q: Question, i: number) { q.options.forEach((o, n) => o.isCorrect = n === i); }

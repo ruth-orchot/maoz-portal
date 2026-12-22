@@ -223,6 +223,11 @@ namespace DAL.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)");
 
+                    b.Property<string>("VideoSummary")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ManagerId");
@@ -364,6 +369,9 @@ namespace DAL.Migrations
                         .HasColumnType("nvarchar(2)");
 
                     b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsGeneral")
                         .HasColumnType("bit");
 
                     b.Property<int>("Level")

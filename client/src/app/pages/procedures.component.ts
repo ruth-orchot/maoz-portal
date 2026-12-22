@@ -12,7 +12,7 @@ export class ProceduresComponent {
   constructor() {
     const api = inject(Api);
     api.get<ProcedureRow[]>('procedures').subscribe(r => this.rows = r);
-    api.get<Topic[]>('lookups/topics').subscribe(t => this.departments = t.filter(x => x.level === 1));
+    api.get<Topic[]>('lookups/topics').subscribe(t => this.departments = t.filter(x => x.level === 1 && !x.isGeneral));
   }
   get list() {
     const q = this.q.trim();

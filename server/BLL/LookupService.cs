@@ -18,6 +18,7 @@ public class LookupService(MaozDbContext db)
         var parent = t.ParentId == null ? null : await db.Topics.FindAsync(t.ParentId.Value) ?? throw AppException.NotFound("נושא האב");
         if (parent?.Level == 3) throw new AppException("אפשר להגדיר עד שלוש רמות.");
         if (i.IsActive && parent is { IsActive: false }) throw new AppException("אי אפשר להפעיל נושא כשהנושא שמעליו אינו פעיל.");
+        if (t.IsGeneral && !i.IsActive) throw new AppException($"אי אפשר להשבית את המחלקה {t.Name}, כי היא מייצגת את כל המחלקות.");
         (t.Name, t.Code, t.IsActive, t.Level) = (name, code, i.IsActive, (parent?.Level ?? 0) + 1);
         if (id == null) db.Topics.Add(t);
         else if (!i.IsActive)

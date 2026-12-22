@@ -40,6 +40,8 @@ public class Topic
     public string Name { get; set; } = "";
     public string Code { get; set; } = "";
     public bool IsActive { get; set; } = true;
+    /// <summary>מחלקת "כללי": נוהל שלה מיועד כברירת מחדל לכל המחלקות, ואפשר לבחור בו תוכן של כל מחלקה. נוצרת במיגרציה, ואין בה עובדים.</summary>
+    public bool IsGeneral { get; set; }
 }
 
 public class Definition
@@ -69,6 +71,8 @@ public class Procedure
     public string Responsibility { get; set; } = "";
     public string AppliesTo { get; set; } = "";
     public string Process { get; set; } = "";
+    /// <summary>סיכום קצר, טקסט פשוט, שמוצג לעובד מעל הסרטון. לא חובה.</summary>
+    public string VideoSummary { get; set; } = "";
 
     public ProcedureType Type { get; set; }
     /// <summary>ריק עד השליחה הראשונה. אחריה המערכת שולחת לבד לכל עובד במועד שלו.</summary>

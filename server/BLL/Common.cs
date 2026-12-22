@@ -79,20 +79,23 @@ public static class Rules
 
     public static bool InForce(Procedure p, DateOnly today) => p.EffectiveDate <= today && p.ExpirationDate >= today;
 
+    /// <summary>הדרכה לעובד חדש ולומדה מחייבות שאלון. בנוהל ובפרוטוקול בלי שאלון, העובד רק מאשר קריאה.</summary>
+    public static bool RequiresQuiz(ProcedureType t) => t is ProcedureType.NewEmployee or ProcedureType.Course;
+
     /// <summary>מה חסר כדי שאפשר יהיה לשלוח את הנוהל. דורש ש־Questions נטענו.</summary>
     public static List<string> Missing(Procedure p)
     {
         var m = MissingText(p);
-        if (p.Questions.Count == 0) m.Add("שאלון");
+        if (p.Questions.Count == 0 && RequiresQuiz(p.Type)) m.Add("שאלון");
         return m;
     }
 
     private static List<string> MissingText(Procedure p) =>
-        EmptyTextFields(p.General, p.Purpose, p.Definitions, p.Responsibility, p.AppliesTo, p.Process);
+        EmptyTextFields(p.General, p.Purpose, p.Responsibility, p.AppliesTo, p.Process);
 
-    /// <summary>שדות הטקסט של הנוהל שלא מולאו. כולם שדות חובה.</summary>
-    public static List<string> EmptyTextFields(string? general, string? purpose, string? definitions, string? responsibility, string? appliesTo, string? process) =>
-        new[] { ("כללי", general), ("מטרות הנוהל", purpose), ("הגדרות", definitions), ("אחריות וסמכות", responsibility), ("הנוהל חל על", appliesTo), ("תהליך העבודה", process) }
+    /// <summary>שדות הטקסט של הנוהל שלא מולאו. כולם שדות חובה, חוץ מהגדרות.</summary>
+    public static List<string> EmptyTextFields(string? general, string? purpose, string? responsibility, string? appliesTo, string? process) =>
+        new[] { ("כללי", general), ("מטרות הנוהל", purpose), ("אחריות וסמכות", responsibility), ("הנוהל חל על", appliesTo), ("תהליך העבודה", process) }
             .Where(f => IsEmptyHtml(f.Item2)).Select(f => f.Item1).ToList();
 
     public static bool IsEmptyHtml(string? html)

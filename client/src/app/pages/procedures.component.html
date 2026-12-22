@@ -17,7 +17,7 @@
       <td data-l="סוג"><span class="tag" [class.y]="p.type === 'Course' || p.type === 'Protocol'" [class.n]="p.type === 'NewEmployee'">{{types[p.type]}}</span></td>
       <td data-l="קהל יעד">{{audience(p)}}</td>
       <td data-l="שליחה"><div>{{when(p)}}<small *ngIf="p.lastSentAt">נשלח לאחרונה {{p.lastSentAt | date:'dd/MM/yyyy'}}</small></div></td>
-      <td data-l="תוכן"><div>{{p.hasVideo ? 'סרטון וטקסט' : 'טקסט'}}<small>{{p.questionCount}} שאלות</small></div></td>
+      <td data-l="תוכן"><div>{{p.hasVideo ? 'סרטון וטקסט' : 'טקסט'}}<small>{{p.questionCount ? p.questionCount + ' שאלות' : 'בלי שאלון'}}</small></div></td>
       <td data-l="בתוקף עד"><div>{{p.expirationDate | date:'dd/MM/yyyy'}} <span class="tag bad" *ngIf="!p.inForce">לא בתוקף</span></div></td>
     </tr></tbody></table></div>
 </main>

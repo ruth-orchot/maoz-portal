@@ -31,7 +31,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         var p = await LoadAsync(id);
         var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
             p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type,
-            AudienceOf(p), ToDto(p.Questions));
+            AudienceOf(p), ToDto(p.Questions), p.VideoSummary);
         return new(p.Id, await NumberAsync(p), data, p.Manager!.FullName,
             p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt, Rules.Missing(p));
     }
@@ -67,11 +67,10 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
     {
         var p = id == null ? new Procedure { ManagerId = me.Id } : await LoadAsync(id.Value);
         await ValidateAsync(i, p);
+        var general = await db.Topics.AnyAsync(t => t.Id == i.Topic1Id && t.IsGeneral);
 
         var topicsChanged = id == null || p.Topic1Id != i.Topic1Id || p.Topic2Id != i.Topic2Id || p.Topic3Id != i.Topic3Id;
-        if (topicsChanged)
-            p.SerialNumber = 1 + (await db.Procedures.Where(x => x.Id != p.Id && x.Topic1Id == i.Topic1Id && x.Topic2Id == i.Topic2Id && x.Topic3Id == i.Topic3Id)
-                .MaxAsync(x => (int?)x.SerialNumber) ?? 0);
+        if (topicsChanged) p.SerialNumber = await NextSerialAsync(p.Id, i, general);
         (p.Topic1Id, p.Topic2Id, p.Topic3Id) = (i.Topic1Id, i.Topic2Id, i.Topic3Id);
 
         if (id != null && Rules.IsAnnual(p.Type) != Rules.IsAnnual(i.Type) && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id))
@@ -82,6 +81,8 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         (p.EffectiveDate, p.ExpirationDate) = (i.EffectiveDate, i.ExpirationDate);
         (p.General, p.Purpose, p.Definitions) = (RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions));
         (p.Responsibility, p.AppliesTo, p.Process) = (RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
+
+        p.VideoSummary = (i.VideoSummary ?? "").Trim();
 
         await SetAudienceAsync(p, i.Audience ?? []);
 
@@ -100,21 +101,37 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         return p.Id;
     }
 
+    /// <summary>המספר הסידורי הבא. בנוהל כללי משווים לפי המספרים המובילים, כי לתכנים של מחלקות שונות יכול להיות אותו מספר.</summary>
+    private async Task<int> NextSerialAsync(int id, ProcedureInput i, bool general)
+    {
+        var others = db.Procedures.Where(x => x.Id != id && x.Topic1Id == i.Topic1Id);
+        if (!general)
+            return 1 + (await others.Where(x => x.Topic2Id == i.Topic2Id && x.Topic3Id == i.Topic3Id).MaxAsync(x => (int?)x.SerialNumber) ?? 0);
+        var codes = await db.Topics.AsNoTracking().ToDictionaryAsync(t => t.Id, t => t.Code);
+        string Code(int? topic) => topic is int t ? codes[t] : "00";
+        return 1 + (await others.Select(x => new { x.Topic2Id, x.Topic3Id, x.SerialNumber }).ToListAsync())
+            .Where(x => Code(x.Topic2Id) == Code(i.Topic2Id) && Code(x.Topic3Id) == Code(i.Topic3Id)).Select(x => x.SerialNumber).DefaultIfEmpty(0).Max();
+    }
+
     private async Task ValidateAsync(ProcedureInput i, Procedure p)
     {
         if (string.IsNullOrWhiteSpace(i.Name) || i.Name.Trim().Length > 100) throw new AppException("יש להזין שם נוהל, עד 100 תווים.");
         if (i.ExpirationDate < i.EffectiveDate) throw new AppException("תאריך התפוגה מוקדם מתחילת התוקף.");
         if (!Enum.IsDefined(i.Type)) throw new AppException("יש לבחור סוג.");
-        // כל שדות הטקסט הם חובה. בודקים אחרי הניקוי, כדי שתוכן שיוסר בשמירה לא ייחשב כמילוי
-        var empty = Rules.EmptyTextFields(RichText.Clean(i.General), RichText.Clean(i.Purpose), RichText.Clean(i.Definitions),
+        // כל שדות הטקסט הם חובה, חוץ מהגדרות. בודקים אחרי הניקוי, כדי שתוכן שיוסר בשמירה לא ייחשב כמילוי
+        var empty = Rules.EmptyTextFields(RichText.Clean(i.General), RichText.Clean(i.Purpose),
             RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
         if (empty.Count > 0) throw new AppException("יש למלא את כל שדות החובה של הנוהל. חסר: " + string.Join(", ", empty) + ".");
+
+        if (i.VideoSummary?.Trim().Length > 1000) throw new AppException("הסיכום שמעל הסרטון ארוך מ־1,000 תווים.");
 
         async Task Topic(int? id, int? parent, int? current, string what)
         {
             if (id == null) return;
             var t = await db.Topics.FindAsync(id.Value);
-            if (t == null || t.ParentId != parent) throw new AppException(what + " אינו שייך לרמה שמעליו.");
+            // תחת מחלקת כללי אפשר לבחור תוכן של כל מחלקה
+            var fits = t != null && (t.ParentId == parent || t.Level == 2 && parent != null && await db.Topics.AnyAsync(x => x.Id == parent && x.IsGeneral));
+            if (t == null || !fits) throw new AppException(what + " אינו שייך לרמה שמעליו.");
             if (!t.IsActive && id != current) throw new AppException(what + " אינו פעיל.");
         }
         if (i.Topic3Id != null && i.Topic2Id == null) throw new AppException("אי אפשר לבחור תת תוכן בלי תוכן.");
@@ -129,8 +146,8 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
             if (q.Options.Count < 2 || q.Options.Any(o => string.IsNullOrWhiteSpace(o.Text) || o.Text.Length > 500)) throw new AppException($"שאלה {n + 1}: צריך לפחות שתי תשובות, ואף תשובה לא יכולה להיות ריקה.");
             if (q.Options.Count(o => o.IsCorrect) != 1) throw new AppException($"שאלה {n + 1}: צריך לסמן תשובה נכונה אחת.");
         }
-        if (i.Questions.Count == 0 && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
-            throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ולכן אי אפשר למחוק את כל השאלון.");
+        if (i.Questions.Count == 0 && Rules.RequiresQuiz(i.Type) && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
+            throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ובהדרכה ובלומדה חובה שאלון.");
     }
 
     /// <summary>מחלקה חייבת להיות נושא ברמה 1, פעיל או כזה שכבר נבחר. במחלקה שלא כולה נבחרה צריך לפחות עובד אחד ממנה.</summary>
@@ -150,6 +167,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         {
             if (!departments.TryGetValue(a.DepartmentId, out var t)) throw new AppException("אחת המחלקות שנבחרו אינה קיימת.");
             if (!t.IsActive && !current.Contains(t.Id)) throw new AppException($"המחלקה {t.Name} אינה פעילה.");
+            if (t.IsGeneral && !current.Contains(t.Id)) throw new AppException($"כדי לשלוח לכל המחלקות בוחרים \"כל העובדים\" בקהל היעד.");
             if (a.UserIds != null)
             {
                 // עובד שעבר מחלקה או הושבת אינו נשמר, אלא אם כבר היה בחירה קיימת ועדיין שייך למחלקה

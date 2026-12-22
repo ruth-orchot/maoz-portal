@@ -1,7 +1,7 @@
 <app-hero title="עובדים" sub="המחלקה של העובד קובעת אילו נהלים יקבל."><button class="b" (click)="open()">הוספת עובד</button><button class="b gh" (click)="importing = true">ייבוא מאקסל</button><a class="b gh" routerLink="/topics">מחלקות</a></app-hero>
 <main class="w" *ngIf="users">
   <div class="row bar"><input id="q" aria-label="חיפוש עובד" placeholder="חיפוש לפי שם או מייל" [(ngModel)]="q" (ngModelChange)="page = 0">
-    <select id="cls" aria-label="מחלקה" [(ngModel)]="cls" (ngModelChange)="page = 0"><option [ngValue]="0">כל המחלקות</option><option *ngFor="let c of departments" [ngValue]="c.id">{{c.name}}</option></select>
+    <select id="cls" aria-label="מחלקה" [(ngModel)]="cls" (ngModelChange)="page = 0"><option [ngValue]="0">כל המחלקות</option><option *ngFor="let c of filterDepartments" [ngValue]="c.id">{{c.name}}</option></select>
     <select id="state" aria-label="מצב" [(ngModel)]="state" (ngModelChange)="page = 0"><option value="">כל המצבים</option><option value="new">עובדים חדשים</option><option value="open">יש הדרכות פתוחות</option><option value="off">לא פעילים</option></select>
     <span class="sp"></span><span>{{list.length}} עובדים</span></div>
   <p *ngIf="!list.length">לא נמצאו עובדים.</p>
@@ -14,7 +14,7 @@
 
 <app-dialog [title]="editing ? 'עריכת עובד' : 'הוספת עובד'" [open]="!!form" (closed)="form = undefined"><form *ngIf="form as f" (ngSubmit)="save()">
   <div class="g"><label class="f">שם מלא<input id="un" name="un" required maxlength="100" [(ngModel)]="f.fullName"></label><label class="f">מייל<input id="um" name="um" type="email" dir="ltr" required [(ngModel)]="f.email"></label></div>
-  <div class="g"><label class="f">מחלקה<select id="uc" name="uc" required [(ngModel)]="f.departmentId"><option [ngValue]="0" disabled>בחירת מחלקה</option><ng-container *ngFor="let c of departments"><option *ngIf="c.isActive || c.id === f.departmentId" [ngValue]="c.id">{{c.name}}{{c.isActive ? '' : ' (לא פעיל)'}}</option></ng-container></select></label></div>
+  <div class="g"><label class="f">מחלקה<select id="uc" name="uc" required [(ngModel)]="f.departmentId"><option [ngValue]="0" disabled>בחירת מחלקה</option><ng-container *ngFor="let c of departments"><option *ngIf="(c.isActive && !c.isGeneral) || c.id === f.departmentId" [ngValue]="c.id">{{c.name}}{{c.isActive ? '' : ' (לא פעיל)'}}</option></ng-container></select></label></div>
   <p class="hint" *ngIf="!departments.length">עדיין לא הוגדרו מחלקות. מגדירים אותן ברמה הראשונה במסך <a class="l" routerLink="/topics">מחלקות ונושאים</a>.</p>
   <label class="ck"><input type="checkbox" name="uw" id="uw" [(ngModel)]="f.isNewEmployee">עובד חדש</label><label class="ck"><input type="checkbox" name="ur" id="ur" [(ngModel)]="f.isManager">מנהל (מוסיף ועורך נהלים ועובדים)</label><label class="ck"><input type="checkbox" name="ua" id="ua" [(ngModel)]="f.isActive">פעיל</label>
   <label class="ck" *ngIf="!editing"><input type="checkbox" name="ui" id="ui" [(ngModel)]="f.sendInvitation">לשלוח הזמנה לקביעת סיסמה</label>
@@ -22,7 +22,7 @@
   <div class="end"><button class="b o" type="button" (click)="form = undefined">ביטול</button><button class="b" [disabled]="busy || !f.fullName || !f.email || !f.departmentId">שמירה</button></div></form></app-dialog>
 
 <app-dialog [title]="history?.user?.fullName ?? ''" [open]="!!history" (closed)="history = undefined"><ng-container *ngIf="history as h"><p *ngIf="!h.rows.length">לא נשלחו הדרכות לעובד הזה.</p>
-  <div class="les" *ngFor="let r of h.rows"><div><b>{{r.procedure}}</b><small>{{r.cycle > 1 ? 'סבב ' + r.cycle + ' · ' : ''}}נשלח {{r.sentAt | date:'dd/MM/yyyy'}}<ng-container *ngIf="r.correctAnswers != null"> · {{r.correctAnswers}} מתוך {{r.totalQuestions}} תשובות נכונות</ng-container><ng-container *ngIf="r.completedAt"> · הושלם {{r.completedAt | date:'dd/MM/yyyy'}}</ng-container></small></div><span class="tag" [class.ok]="r.status === 'Passed'" [class.bad]="r.status === 'Failed'">{{statuses[r.status]}}</span></div>
+  <div class="les" *ngFor="let r of h.rows"><div><b>{{r.procedure}}</b><small>{{r.cycle > 1 ? 'סבב ' + r.cycle + ' · ' : ''}}נשלח {{r.sentAt | date:'dd/MM/yyyy'}}<ng-container *ngIf="r.correctAnswers != null"> · {{r.correctAnswers}} מתוך {{r.totalQuestions}} תשובות נכונות</ng-container><ng-container *ngIf="r.completedAt"> · הושלם {{r.completedAt | date:'dd/MM/yyyy'}}</ng-container></small></div><span class="tag" [class.ok]="r.status === 'Passed'" [class.bad]="r.status === 'Failed'">{{statusName(r)}}</span></div>
   <div class="end"><button class="b o" (click)="history = undefined">סגירה</button></div></ng-container></app-dialog>
 
 <app-dialog title="ייבוא עובדים מאקסל" [open]="importing" (closed)="closeImport()">

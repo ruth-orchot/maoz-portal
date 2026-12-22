@@ -40,6 +40,7 @@ public class MaozDbContext(DbContextOptions<MaozDbContext> options) : DbContext(
         b.Entity<Procedure>(e =>
         {
             e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.VideoSummary).HasMaxLength(1000);
             e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Topic>().WithMany().HasForeignKey(x => x.Topic1Id).OnDelete(DeleteBehavior.Restrict);
             e.HasOne<Topic>().WithMany().HasForeignKey(x => x.Topic2Id).OnDelete(DeleteBehavior.Restrict);

@@ -1,9 +1,10 @@
 <ng-container *ngIf="t">
 <app-hero [title]="t.name" [sub]="'נוהל ' + t.number"><a class="b gh" [href]="'/api/procedures/' + t.procedureId + '/pdf'">הורדת PDF</a><a class="b gh" routerLink="/my">חזרה להדרכות שלי</a></app-hero>
 <main class="w">
-  <ol class="steps" *ngIf="t.status !== 'Passed'"><li *ngFor="let s of names; index as i" [class.on]="i === step" [class.ok]="i < step">{{s}}</li></ol>
+  <ol class="steps" *ngIf="t.status !== 'Passed'"><li *ngFor="let s of names; index as i" [class.on]="i === current" [class.ok]="i < current">{{s}}</li></ol>
 
   <ng-container *ngIf="step === 0">
+    <p *ngIf="t.videoSummary" class="txt" style="white-space:pre-line">{{t.videoSummary}}</p>
     <ng-container *ngIf="video">
       <video #v controls controlsList="nodownload" disablePictureInPicture preload="metadata" [src]="'/api/files/' + video.id" (timeupdate)="progress(v)" (seeking)="seeking(v)" (ended)="ended()"></video>
       <p *ngIf="t.status !== 'Passed'">{{t.videoWatched ? 'הצפייה הושלמה.' : 'צריך לצפות עד הסוף. אי אפשר לדלג קדימה.'}}</p>
@@ -14,8 +15,10 @@
     </div>
     <ng-container *ngIf="t.status !== 'Passed'">
       <label class="ck"><input type="checkbox" id="read" [(ngModel)]="read">קראתי והבנתי את הנוהל</label>
-      <button class="b" [disabled]="busy || !read || mustWatch" (click)="startQuiz()">המשך לשאלון</button>
-      <small *ngIf="!read || mustWatch">{{video ? 'השאלון נפתח אחרי צפייה בסרטון עד סופו ואישור הקריאה.' : 'השאלון נפתח אחרי אישור הקריאה.'}}</small>
+      <ng-container *ngIf="!t.questionCount"><button class="b" [disabled]="busy || !read || mustWatch" (click)="confirm()">אישור קריאה</button>
+        <small *ngIf="mustWatch">אפשר לאשר אחרי צפייה בסרטון עד סופו.</small></ng-container>
+      <button *ngIf="t.questionCount" class="b" [disabled]="busy || !read || mustWatch" (click)="startQuiz()">המשך לשאלון</button>
+      <small *ngIf="t.questionCount && (!read || mustWatch)">{{video ? 'השאלון נפתח אחרי צפייה בסרטון עד סופו ואישור הקריאה.' : 'השאלון נפתח אחרי אישור הקריאה.'}}</small>
     </ng-container>
   </ng-container>
 
@@ -29,6 +32,7 @@
   <ng-container *ngIf="step === 2"><div class="res" *ngIf="result as r" [class.no]="!r.passed"><strong>{{r.correct}} מתוך {{r.total}}</strong>
     <h2>{{r.passed ? 'עברת את ההדרכה' : 'הציון הוא ' + r.percent + ', והציון העובר הוא ' + pass}}</h2>
     <p>{{r.passed ? 'ההשלמה נרשמה במערכת.' : 'צריך ללמוד את הנוהל שוב ואז לענות על השאלון מחדש.'}}</p>
-    <div class="row"><button class="b" *ngIf="!r.passed" (click)="load()">לימוד מחדש</button><a class="b o" routerLink="/my">להדרכות שלי</a></div></div></ng-container>
+    <div class="row"><button class="b" *ngIf="!r.passed" (click)="load()">לימוד מחדש</button><a class="b o" routerLink="/my">להדרכות שלי</a></div></div>
+    <div class="res" *ngIf="!result"><h2>אישור הקריאה נרשם</h2><p>השלמת את הנוהל, ואין צורך לענות על שאלון.</p><div class="row"><a class="b o" routerLink="/my">להדרכות שלי</a></div></div></ng-container>
 </main>
 </ng-container>

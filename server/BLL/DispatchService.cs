@@ -53,7 +53,8 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         var list = await Full.Where(p => p.EffectiveDate <= today && p.ExpirationDate >= today
             && (!p.Departments.Any() || p.Departments.Any(d => d.DepartmentId == u.DepartmentId))).ToListAsync();
         var n = 0;
-        foreach (var p in list.Where(p => Rules.Reaches(p, u) && Rules.Missing(p).Count == 0))
+        // נוהל בלי שאלון יכול להיות טיוטה שהשאלון שלה עוד לא נכתב, ולכן הוא מגיע לעובד חדש רק אחרי שנשלח פעם ידנית
+        foreach (var p in list.Where(p => Rules.Reaches(p, u) && Rules.Missing(p).Count == 0 && (p.Questions.Count > 0 || p.LastSentAt != null)))
             n += await AssignAsync(p, [u]);
         await db.SaveChangesAsync();
         return n;
@@ -87,7 +88,7 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
     public async Task<int> RemindNowAsync(int procedureId) =>
         await RemindAsync(await OpenAssignments().Where(a => a.ProcedureId == procedureId).ToListAsync());
 
-    private IQueryable<Assignment> OpenAssignments() => db.Assignments.Include(a => a.User).Include(a => a.Procedure)
+    private IQueryable<Assignment> OpenAssignments() => db.Assignments.Include(a => a.User).Include(a => a.Procedure!.Questions)
         .Where(a => (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed) && a.User!.IsActive);
 
     private async Task<int> RemindAsync(List<Assignment> list)

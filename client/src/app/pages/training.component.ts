@@ -9,7 +9,7 @@ import { UI } from '../core/ui';
 export class TrainingComponent {
   private api = inject(Api); private url = 'trainings/' + inject(ActivatedRoute).snapshot.paramMap.get('id');
   t?: Training; video?: FileInfo; attachments: FileInfo[] = []; sections: { title: string; html: string }[] = [];
-  step = 0; read = false; busy = false; pass = PASS_PERCENT; names = ['לימוד', 'שאלון', 'סיום'];
+  step = 0; read = false; busy = false; pass = PASS_PERCENT; names: string[] = [];
   quiz: QuizQuestion[] = []; answers: Record<number, number> = {}; result?: QuizResult;
   private furthest = 0;
 
@@ -19,7 +19,7 @@ export class TrainingComponent {
 
   load() {
     this.api.get<Training>(this.url).subscribe(t => {
-      this.t = t; this.step = 0; this.read = false; this.result = undefined; this.furthest = 0;
+      this.t = t; this.step = 0; this.names = t.questionCount ? ['לימוד', 'שאלון', 'סיום'] : ['קריאה ואישור', 'סיום']; this.read = false; this.result = undefined; this.furthest = 0;
       this.video = t.files.find(f => f.kind === 'Video');
       this.attachments = t.files.filter(f => f.kind === 'Attachment');
       this.sections = textSections(t);
@@ -38,6 +38,13 @@ export class TrainingComponent {
       next: q => { this.quiz = q; this.answers = {}; this.step = 1; this.busy = false; scrollTo(0, 0); }, error: () => this.busy = false
     });
   }
+  /** נוהל בלי שאלון: אישור הקריאה משלים אותו. */
+  confirm() {
+    this.busy = true;
+    this.api.post(this.url + '/confirm').subscribe({ next: () => { this.step = 2; this.busy = false; scrollTo(0, 0); }, error: () => this.busy = false });
+  }
+  /** השלב המודגש ברשימה. בלי שאלון יש רק שני שלבים. */
+  get current() { return Math.min(this.step, this.names.length - 1); }
   submit() {
     this.busy = true;
     this.api.post<QuizResult>(this.url + '/quiz', this.quiz.map(q => ({ questionId: q.id, optionId: this.answers[q.id] }))).subscribe({
