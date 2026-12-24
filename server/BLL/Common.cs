@@ -79,14 +79,14 @@ public static class Rules
 
     public static bool InForce(Procedure p, DateOnly today) => p.EffectiveDate <= today && p.ExpirationDate >= today;
 
-    /// <summary>הדרכה לעובד חדש ולומדה מחייבות שאלון. בנוהל ובפרוטוקול בלי שאלון, העובד רק מאשר קריאה.</summary>
-    public static bool RequiresQuiz(ProcedureType t) => t is ProcedureType.NewEmployee or ProcedureType.Course;
+    /// <summary>הדרכה לעובד חדש ולומדה מחייבות שאלון, אלא אם הכותב סימן שאין בו צורך. בלי שאלון, העובד רק מאשר קריאה.</summary>
+    public static bool RequiresQuiz(ProcedureType t, bool noQuiz) => !noQuiz && t is (ProcedureType.NewEmployee or ProcedureType.Course);
 
     /// <summary>מה חסר כדי שאפשר יהיה לשלוח את הנוהל. דורש ש־Questions נטענו.</summary>
     public static List<string> Missing(Procedure p)
     {
         var m = MissingText(p);
-        if (p.Questions.Count == 0 && RequiresQuiz(p.Type)) m.Add("שאלון");
+        if (p.Questions.Count == 0 && RequiresQuiz(p.Type, p.NoQuiz)) m.Add("שאלון");
         return m;
     }
 

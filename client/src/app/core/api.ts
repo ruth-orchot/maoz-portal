@@ -23,7 +23,7 @@ export interface FileInfo { id: number; kind: 'Video' | 'Attachment'; fileName: 
 export interface ProcedureInput {
   name: string; topic1Id: number; topic2Id: number | null; topic3Id: number | null; effectiveDate: string; expirationDate: string;
   general: string; purpose: string; definitions: string; responsibility: string; appliesTo: string; process: string;
-  type: ProcedureType; audience: AudienceInput[]; questions: Question[]; videoSummary: string;
+  type: ProcedureType; audience: AudienceInput[]; questions: Question[]; videoSummary: string; noQuiz: boolean;
 }
 export interface ProcedureRow {
   id: number; number: string; name: string; department: string; manager: string; type: ProcedureType; audience: string[]; audienceIds: number[];
@@ -50,7 +50,7 @@ export const TYPE_NAMES: Record<ProcedureType, string> = { NewEmployee: 'הדר�
 export const STATUS_NAMES: Record<Status, string> = { Open: 'טרם הושלם', Failed: 'לא עבר, לומד מחדש', Passed: 'עבר', Superseded: 'לא הושלם, הוחלף' };
 /** מי שהשלים בלי שאלון אישר קריאה בלבד. */
 export const statusName = (r: { status: Status; correctAnswers?: number | null }) => r.status === 'Passed' && r.correctAnswers == null ? 'הקריאה אושרה' : STATUS_NAMES[r.status];
-/** הדרכה לעובד חדש ולומדה מחייבות שאלון. בנוהל ובפרוטוקול הוא לא חובה. */
+/** הדרכה לעובד חדש ולומדה מחייבות שאלון, אלא אם הכותב סימן noQuiz. בנוהל ובפרוטוקול הוא לא חובה. */
 export const requiresQuiz = (t: ProcedureType) => t === 'NewEmployee' || t === 'Course';
 /** בלי טקסט גלוי ובלי תמונה (למשל <p><br></p> שהעורך משאיר). */
 export const isEmptyHtml = (html?: string | null) => !/<img/i.test(html ?? '')

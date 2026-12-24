@@ -177,6 +177,29 @@ public class FlowTests : IDisposable
     }
 
     [Fact]
+    public async Task Writer_can_waive_the_quiz_in_trainings_and_courses()
+    {
+        var waived = Input(ProcedureType.NewEmployee, 0) with { NoQuiz = true };
+        var id = await Add(waived);
+        Assert.Empty((await procedures.GetAsync(id)).Missing);
+        // הסימון חל רק כשאין שאלות, ורק על הדרכה ולומדה
+        Assert.False((await procedures.GetAsync(await Add(Input(ProcedureType.Course) with { NoQuiz = true }))).Data.NoQuiz);
+        Assert.False((await procedures.GetAsync(await Add(Input(questions: 0) with { NoQuiz = true }))).Data.NoQuiz);
+
+        // נשלחת בקליטה בלי שליחה ידנית, ואישור הקריאה מסיים את תקופת העובד החדש
+        var u = (await users.SaveAsync(null, new("חדש", "n@x.co", office.Id, true, false, true, false), Admin)).Id;
+        var a = await db.Assignments.SingleAsync(x => x.ProcedureId == id);
+        // כל עוד לא השלים, אי אפשר לבטל את הסימון בלי להוסיף שאלון
+        await Assert.ThrowsAsync<AppException>(() => procedures.SaveAsync(id, waived with { NoQuiz = false }, Admin));
+        await training.ConfirmReadAsync(a.Id, u);
+        Assert.Equal((AssignmentStatus.Passed, null), (a.Status, a.CorrectAnswers));
+        Assert.False((await db.Users.SingleAsync(x => x.Id == u)).IsNewEmployee);
+
+        var course = await Add(Input(ProcedureType.Course, 0) with { NoQuiz = true });
+        Assert.True(await dispatch.SendNowAsync(course) > 0);
+    }
+
+    [Fact]
     public async Task Reading_cannot_be_confirmed_instead_of_answering_a_quiz()
     {
         await dispatch.SendNowAsync(await Add(Input()));

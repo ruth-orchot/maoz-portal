@@ -53,8 +53,9 @@ public class DispatchService(MaozDbContext db, Clock clock, MailQueue mail, ILog
         var list = await Full.Where(p => p.EffectiveDate <= today && p.ExpirationDate >= today
             && (!p.Departments.Any() || p.Departments.Any(d => d.DepartmentId == u.DepartmentId))).ToListAsync();
         var n = 0;
-        // נוהל בלי שאלון יכול להיות טיוטה שהשאלון שלה עוד לא נכתב, ולכן הוא מגיע לעובד חדש רק אחרי שנשלח פעם ידנית
-        foreach (var p in list.Where(p => Rules.Reaches(p, u) && Rules.Missing(p).Count == 0 && (p.Questions.Count > 0 || p.LastSentAt != null)))
+        // נוהל בלי שאלון יכול להיות טיוטה שהשאלון שלה עוד לא נכתב, ולכן הוא מגיע לעובד חדש רק אחרי שנשלח פעם ידנית.
+        // בהדרכה ובלומדה הכותב סימן במפורש שאין צורך בשאלון, ולכן אין מה להמתין
+        foreach (var p in list.Where(p => Rules.Reaches(p, u) && Rules.Missing(p).Count == 0 && (p.Questions.Count > 0 || p.NoQuiz || p.LastSentAt != null)))
             n += await AssignAsync(p, [u]);
         await db.SaveChangesAsync();
         return n;

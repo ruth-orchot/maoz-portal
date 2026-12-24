@@ -194,6 +194,9 @@ namespace DAL.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
+                    b.Property<bool>("NoQuiz")
+                        .HasColumnType("bit");
+
                     b.Property<string>("Process")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)");

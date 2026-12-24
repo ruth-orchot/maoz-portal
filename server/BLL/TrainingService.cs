@@ -48,11 +48,11 @@ public class TrainingService(MaozDbContext db, Clock clock, DispatchService disp
         await db.SaveChangesAsync();
     }
 
-    /// <summary>נוהל או פרוטוקול בלי שאלון: אישור הקריאה משלים אותו.</summary>
+    /// <summary>תוכן בלי שאלון: אישור הקריאה משלים אותו.</summary>
     public async Task ConfirmReadAsync(int id, int userId)
     {
         var a = await LoadOpenAsync(id, userId);
-        if (a.Procedure!.Questions.Count > 0 || Rules.RequiresQuiz(a.Procedure.Type)) throw new AppException("כדי להשלים צריך לענות על שאלון. יש לפתוח את העמוד מחדש.", 409);
+        if (a.Procedure!.Questions.Count > 0 || Rules.RequiresQuiz(a.Procedure.Type, a.Procedure.NoQuiz)) throw new AppException("כדי להשלים צריך לענות על שאלון. יש לפתוח את העמוד מחדש.", 409);
         RequireWatched(a);
         a.LearnedAt ??= clock.Now;
         a.CompletedAt = clock.Now;
@@ -60,6 +60,7 @@ public class TrainingService(MaozDbContext db, Clock clock, DispatchService disp
         // אם נכשל בשאלון שנמחק מאז, התוצאה הישנה אינה רלוונטית
         (a.CorrectAnswers, a.TotalQuestions) = (null, null);
         await db.SaveChangesAsync();
+        if (a.Procedure.Type == ProcedureType.NewEmployee) await dispatch.FinishOnboardingAsync(userId);
     }
 
     /// <summary>השאלות נשלחות בלי סימון התשובה הנכונה, ובסדר תשובות אקראי.</summary>

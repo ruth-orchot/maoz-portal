@@ -48,7 +48,7 @@ export class ProcedureComponent {
     this.d = {
       name: '', topic1Id: 0, topic2Id: null, topic3Id: null,
       effectiveDate: iso(now), expirationDate: iso(new Date(now.getFullYear() + 2, now.getMonth(), now.getDate())),
-      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audience: [], questions: [], videoSummary: ''
+      general: '', purpose: '', definitions: '', responsibility: '', appliesTo: '', process: '', type: 'Policy', audience: [], questions: [], videoSummary: '', noQuiz: false
     };
     this.saved = this.snapshot();
   }
@@ -147,7 +147,7 @@ export class ProcedureComponent {
   // ---------- שאלון ----------
   get quizRequired() { return requiresQuiz(this.d!.type); }
   get required() { return Math.ceil(this.d!.questions.length * PASS_PERCENT / 100); }
-  addQuestion() { this.d!.questions.push({ text: '', options: [0, 1, 2, 3].map(i => ({ text: '', isCorrect: i === 0 })) }); }
+  addQuestion() { this.d!.noQuiz = false; this.d!.questions.push({ text: '', options: [0, 1, 2, 3].map(i => ({ text: '', isCorrect: i === 0 })) }); }
   mark(q: Question, i: number) { q.options.forEach((o, n) => o.isCorrect = n === i); }
   removeOption(q: Question, i: number) { const [o] = q.options.splice(i, 1); if (o.isCorrect) q.options[0].isCorrect = true; }
 

@@ -73,6 +73,8 @@ public class Procedure
     public string Process { get; set; } = "";
     /// <summary>סיכום קצר, טקסט פשוט, שמוצג לעובד מעל הסרטון. לא חובה.</summary>
     public string VideoSummary { get; set; } = "";
+    /// <summary>כותב ההדרכה או הלומדה סימן שאין צורך בשאלון, והעובד רק מאשר קריאה. תמיד false כשיש שאלות, ובנוהל ובפרוטוקול.</summary>
+    public bool NoQuiz { get; set; }
 
     public ProcedureType Type { get; set; }
     /// <summary>ריק עד השליחה הראשונה. אחריה המערכת שולחת לבד לכל עובד במועד שלו.</summary>

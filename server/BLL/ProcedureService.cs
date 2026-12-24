@@ -31,7 +31,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         var p = await LoadAsync(id);
         var data = new ProcedureInput(p.Name, p.Topic1Id, p.Topic2Id, p.Topic3Id, p.EffectiveDate, p.ExpirationDate, p.General, p.Purpose,
             p.Definitions, p.Responsibility, p.AppliesTo, p.Process, p.Type,
-            AudienceOf(p), ToDto(p.Questions), p.VideoSummary);
+            AudienceOf(p), ToDto(p.Questions), p.VideoSummary, p.NoQuiz);
         return new(p.Id, await NumberAsync(p), data, p.Manager!.FullName,
             p.Files.Select(f => new FileDto(f.Id, f.Kind, f.FileName, f.Size)).ToList(), p.LastSentAt, Rules.Missing(p));
     }
@@ -83,6 +83,7 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
         (p.Responsibility, p.AppliesTo, p.Process) = (RichText.Clean(i.Responsibility), RichText.Clean(i.AppliesTo), RichText.Clean(i.Process));
 
         p.VideoSummary = (i.VideoSummary ?? "").Trim();
+        p.NoQuiz = i.NoQuiz && i.Questions.Count == 0 && Rules.RequiresQuiz(i.Type, false);
 
         await SetAudienceAsync(p, i.Audience ?? []);
 
@@ -146,8 +147,8 @@ public class ProcedureService(MaozDbContext db, Clock clock, IFileStorage storag
             if (q.Options.Count < 2 || q.Options.Any(o => string.IsNullOrWhiteSpace(o.Text) || o.Text.Length > 500)) throw new AppException($"שאלה {n + 1}: צריך לפחות שתי תשובות, ואף תשובה לא יכולה להיות ריקה.");
             if (q.Options.Count(o => o.IsCorrect) != 1) throw new AppException($"שאלה {n + 1}: צריך לסמן תשובה נכונה אחת.");
         }
-        if (i.Questions.Count == 0 && Rules.RequiresQuiz(i.Type) && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
-            throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ובהדרכה ובלומדה חובה שאלון.");
+        if (i.Questions.Count == 0 && Rules.RequiresQuiz(i.Type, i.NoQuiz) && p.Id != 0 && await db.Assignments.AnyAsync(a => a.ProcedureId == p.Id && (a.Status == AssignmentStatus.Open || a.Status == AssignmentStatus.Failed)))
+            throw new AppException("יש עובדים שעדיין לא השלימו את הנוהל, ובהדרכה ובלומדה צריך שאלון, או סימון שאין בו צורך.");
     }
 
     /// <summary>מחלקה חייבת להיות נושא ברמה 1, פעיל או כזה שכבר נבחר. במחלקה שלא כולה נבחרה צריך לפחות עובד אחד ממנה.</summary>

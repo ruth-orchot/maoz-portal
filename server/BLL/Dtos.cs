@@ -31,7 +31,7 @@ public record EmployeeOption(int Id, string FullName, int? DepartmentId, bool Is
 
 public record ProcedureInput(string Name, int Topic1Id, int? Topic2Id, int? Topic3Id, DateOnly EffectiveDate, DateOnly ExpirationDate,
     string General, string Purpose, string Definitions, string Responsibility, string AppliesTo, string Process,
-    ProcedureType Type, List<AudienceInput> Audience, List<QuestionDto> Questions, string? VideoSummary = null);
+    ProcedureType Type, List<AudienceInput> Audience, List<QuestionDto> Questions, string? VideoSummary = null, bool NoQuiz = false);
 
 public record ProcedureRow(int Id, string Number, string Name, string Department, string Manager, ProcedureType Type, List<string> Audience, List<int> AudienceIds,
     DateTime? LastSentAt, bool HasVideo, int QuestionCount,
